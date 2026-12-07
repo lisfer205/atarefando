@@ -1,0 +1,147 @@
+import { useEffect, useState } from 'react'
+import { supabase, clienteSemSessao, emailDoLogin, msgErro } from '../lib/supabase'
+import { useAuth } from '../lib/auth'
+
+export default function Usuarios() {
+  const { usuario: eu } = useAuth()
+  const [usuarios, setUsuarios] = useState(null)
+  const [obras, setObras] = useState([])
+  const [vinculos, setVinculos] = useState([])
+  const [novo, setNovo] = useState({ nome: '', login: '', pin: '', perfil: 'lider' })
+  const [editando, setEditando] = useState(null)   // { id, nome, login, pin }
+  const [erro, setErro] = useState('')
+  const [aviso, setAviso] = useState('')
+
+  const carregar = async () => {
+    const [{ data: u }, { data: o }, { data: v }] = await Promise.all([
+      supabase.from('usuarios').select('*').order('nome'),
+      supabase.from('obras').select('id,nome,sigla').eq('ativa', true).order('nome'),
+      supabase.from('usuario_obra').select('*'),
+    ])
+    setUsuarios(u ?? []); setObras(o ?? []); setVinculos(v ?? [])
+  }
+  useEffect(() => { carregar() }, [])
+
+  async function criar(e) {
+    e.preventDefault()
+    setErro(''); setAviso('')
+    const login = novo.login.trim().toLowerCase()
+    if (!/^[a-z0-9._-]{3,}$/.test(login)) return setErro('Usuário: só letras minúsculas, números, ponto ou traço (mínimo 3).')
+    if (novo.pin.length < 6) return setErro('O PIN/senha precisa ter pelo menos 6 caracteres.')
+    // cria a conta de acesso sem derrubar a sessão do gestor
+    const { data, error } = await clienteSemSessao().auth.signUp({ email: emailDoLogin(login), password: novo.pin })
+    if (error) return setErro(msgErro(error))
+    if (!data.user?.id) return setErro('O Supabase não devolveu o usuário. Confira se a confirmação de e-mail está desligada.')
+    const { error: e2 } = await supabase.from('usuarios').insert({ id: data.user.id, nome: novo.nome.trim(), login, perfil: novo.perfil })
+    if (e2) return setErro(msgErro(e2))
+    setAviso(`Usuário "${login}" criado. Passe o PIN para ${novo.nome.trim()} pessoalmente.`)
+    setNovo({ nome: '', login: '', pin: '', perfil: 'lider' })
+    carregar()
+  }
+
+  async function alternarObra(u, obraId, ligado) {
+    const { error } = ligado
+      ? await supabase.from('usuario_obra').delete().eq('usuario_id', u.id).eq('obra_id', obraId)
+      : await supabase.from('usuario_obra').insert({ usuario_id: u.id, obra_id: obraId })
+    if (error) return setErro(msgErro(error))
+    carregar()
+  }
+
+  async function mudar(u, campos) {
+    if (u.id === eu.id && (campos.ativo === false || campos.perfil === 'lider')) return setErro('Você não pode tirar o seu próprio acesso de gestor.')
+    const { error } = await supabase.from('usuarios').update(campos).eq('id', u.id)
+    if (error) return setErro(msgErro(error))
+    carregar()
+  }
+
+  async function salvarEdicao() {
+    setErro(''); setAviso('')
+    const u = usuarios.find(x => x.id === editando.id)
+    const nome = editando.nome.trim(), login = editando.login.trim().toLowerCase(), pin = editando.pin
+    if (!nome) return setErro('Informe o nome.')
+    if (pin && pin.length < 6) return setErro('O PIN precisa ter pelo menos 6 caracteres.')
+    if (nome !== u.nome) {
+      const { error } = await supabase.from('usuarios').update({ nome }).eq('id', u.id)
+      if (error) return setErro(msgErro(error))
+    }
+    if (login !== u.login || pin) {
+      const { error } = await supabase.rpc('gestor_alterar_acesso', {
+        p_usuario: u.id, p_login: login !== u.login ? login : null, p_pin: pin || null,
+      })
+      if (error) return setErro(msgErro(error))
+    }
+    const mudou = [nome !== u.nome && 'nome', login !== u.login && `usuário (agora "${login}")`, pin && 'PIN'].filter(Boolean)
+    setAviso(mudou.length ? `${u.nome}: ${mudou.join(', ')} alterado(s).${pin ? ' Passe o novo PIN pessoalmente.' : ''}` : 'Nada mudou.')
+    setEditando(null)
+    carregar()
+  }
+
+  if (!usuarios) return <p>Carregando…</p>
+  return (
+    <>
+      <h2>Usuários</h2>
+      {erro && <p className="erro">{erro}</p>}
+      {aviso && <p className="ok">{aviso}</p>}
+      <div className="tabela-rolavel">
+        <table>
+          <thead><tr><th>Nome</th><th>Usuário</th><th>Perfil</th><th>Obras</th><th>Situação</th><th></th></tr></thead>
+          <tbody>
+            {usuarios.map(u => editando?.id === u.id ? (
+              <tr key={u.id}>
+                <td><input value={editando.nome} onChange={e => setEditando({ ...editando, nome: e.target.value })} /></td>
+                <td><input value={editando.login} onChange={e => setEditando({ ...editando, login: e.target.value })} autoCapitalize="none" /></td>
+                <td colSpan={3}>
+                  <input value={editando.pin} onChange={e => setEditando({ ...editando, pin: e.target.value })}
+                    placeholder="Novo PIN (deixe em branco para manter)" inputMode="numeric" style={{ width: '100%' }} />
+                </td>
+                <td className="acoes">
+                  <button className="link" onClick={salvarEdicao}>Salvar</button>
+                  <button className="link" onClick={() => setEditando(null)}>Cancelar</button>
+                </td>
+              </tr>
+            ) : (
+              <tr key={u.id} className={u.ativo ? '' : 'inativa'}>
+                <td>{u.nome}</td>
+                <td>{u.login}</td>
+                <td>
+                  <select value={u.perfil} onChange={e => mudar(u, { perfil: e.target.value })}>
+                    <option value="lider">Líder</option>
+                    <option value="gestor">Gestor</option>
+                  </select>
+                </td>
+                <td>
+                  {u.perfil === 'gestor' ? <span className="sutil">todas</span> : (
+                    <div className="chips">
+                      {obras.map(o => {
+                        const ligado = vinculos.some(v => v.usuario_id === u.id && v.obra_id === o.id)
+                        return <button key={o.id} className={`chip ${ligado ? 'ligado' : ''}`} onClick={() => alternarObra(u, o.id, ligado)}>{o.sigla || o.nome}</button>
+                      })}
+                    </div>
+                  )}
+                </td>
+                <td><button className="link" onClick={() => mudar(u, { ativo: !u.ativo })}>{u.ativo ? 'Ativo' : 'Bloqueado'}</button></td>
+                <td><button className="link" onClick={() => setEditando({ id: u.id, nome: u.nome, login: u.login, pin: '' })}>Editar</button></td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+
+      <form className="cartao" onSubmit={criar}>
+        <h3>Novo usuário</h3>
+        <div className="linha">
+          <label>Nome<input value={novo.nome} onChange={e => setNovo({ ...novo, nome: e.target.value })} placeholder="Nome do líder" required /></label>
+          <label>Usuário<input value={novo.login} onChange={e => setNovo({ ...novo, login: e.target.value })} placeholder="ex.: joao.silva" autoCapitalize="none" required /></label>
+          <label>PIN (6+ dígitos)<input value={novo.pin} onChange={e => setNovo({ ...novo, pin: e.target.value })} inputMode="numeric" required /></label>
+          <label>Perfil
+            <select value={novo.perfil} onChange={e => setNovo({ ...novo, perfil: e.target.value })}>
+              <option value="lider">Líder</option>
+              <option value="gestor">Gestor</option>
+            </select>
+          </label>
+        </div>
+        <button>Criar</button>
+      </form>
+    </>
+  )
+}

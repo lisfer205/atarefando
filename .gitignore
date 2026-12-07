@@ -1,0 +1,9 @@
+node_modules
+dist
+.env
+.env.local
+# dados da empresa (preços, colaboradores, salários) NUNCA vão para o repositório público
+dados/
+*.xlsx
+*.csv
+supabase/.temp
