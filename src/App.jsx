@@ -7,6 +7,9 @@ import Obras from './pages/Obras'
 import Obra from './pages/Obra'
 import Colaboradores from './pages/Colaboradores'
 import Usuarios from './pages/Usuarios'
+import Lancar from './pages/Lancar'
+import Aprovacao from './pages/Aprovacao'
+import Relatorio from './pages/Relatorio'
 
 export default function App() {
   if (!configurado) {
@@ -57,6 +60,9 @@ function Portao() {
       <header className="topo">
         <span className="marca">A<b>tarefando</b></span>
         <nav>
+          <NavLink to="/lancar">Lançar</NavLink>
+          {gestor && <NavLink to="/aprovacao">Aprovação</NavLink>}
+          {gestor && <NavLink to="/relatorio">Relatório</NavLink>}
           <NavLink to="/obras">Obras</NavLink>
           {gestor && <NavLink to="/colaboradores">Colaboradores</NavLink>}
           {gestor && <NavLink to="/usuarios">Usuários</NavLink>}
@@ -70,11 +76,14 @@ function Portao() {
       </header>
       <main>
         <Routes>
+          <Route path="/lancar" element={<Lancar />} />
+          {gestor && <Route path="/aprovacao" element={<Aprovacao />} />}
+          {gestor && <Route path="/relatorio" element={<Relatorio />} />}
           <Route path="/obras" element={<Obras />} />
           <Route path="/obras/:id/*" element={<Obra />} />
           {gestor && <Route path="/colaboradores" element={<Colaboradores />} />}
           {gestor && <Route path="/usuarios" element={<Usuarios />} />}
-          <Route path="*" element={<Navigate to="/obras" replace />} />
+          <Route path="*" element={<Navigate to={gestor ? '/aprovacao' : '/lancar'} replace />} />
         </Routes>
       </main>
     </>

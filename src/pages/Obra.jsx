@@ -3,6 +3,7 @@ import { NavLink, Route, Routes, useParams } from 'react-router-dom'
 import { supabase, msgErro } from '../lib/supabase'
 import { useAuth } from '../lib/auth'
 import { brl, lerCSV, paraNumero, NIVEIS } from '../lib/util'
+import { todas } from '../lib/lancamento'
 
 export default function Obra() {
   const { id } = useParams()
@@ -41,8 +42,8 @@ function Locais({ obra }) {
   const [area, setArea] = useState('')
 
   const carregar = () =>
-    supabase.from('locais').select('*').eq('obra_id', obra.id).order('ordem').order('nome')
-      .then(({ data }) => setLocais(data ?? []))
+    todas(() => supabase.from('locais').select('*').eq('obra_id', obra.id).order('ordem').order('nome').order('id'))
+      .then(setLocais).catch(e => setErro(msgErro(e)))
   useEffect(() => { carregar() }, [obra.id])
 
   const arvore = useMemo(() => {

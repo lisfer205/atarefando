@@ -53,3 +53,18 @@ export const dataISO = s => {
   const m = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec((s || '').trim())
   return m ? `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}` : null
 }
+
+// Baixa um CSV no padrão do Excel em português (';', vírgula decimal, com BOM para os acentos)
+export function baixarCSV(nome, cabecalho, linhas) {
+  const cel = v => {
+    if (v == null) return ''
+    if (typeof v === 'number') return String(v).replace('.', ',')
+    const s = String(v)
+    return /[;"\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s
+  }
+  const texto = [cabecalho, ...linhas].map(l => l.map(cel).join(';')).join('\r\n')
+  const url = URL.createObjectURL(new Blob(['﻿' + texto], { type: 'text/csv;charset=utf-8' }))
+  const a = Object.assign(document.createElement('a'), { href: url, download: nome })
+  document.body.appendChild(a); a.click(); a.remove()
+  setTimeout(() => URL.revokeObjectURL(url), 1000)
+}

@@ -15,6 +15,7 @@ const L1 = '00000000-0000-0000-0000-00000000000b'  // líder da obra A
 const L2 = '00000000-0000-0000-0000-00000000000c'  // líder da obra B
 
 let ok = 0, falhas = 0
+let A305
 async function como(uid, fn) {
   await db.exec(`reset role; set request.jwt.claim.sub = '${uid ?? ''}'; set role ${uid ? 'authenticated' : 'postgres'};`)
   try { return await fn() } finally { await db.exec('reset role') }
@@ -91,60 +92,170 @@ await espera('outro líder NÃO vê tarefa da obra alheia', L2, `select * from t
 
 const pav = async n => (await db.query(`select id from locais where nome = '${n}º Pavimento'`)).rows[0].id
 const P3 = await pav(3), P4 = await pav(4), P5 = await pav(5)
+const apto = async n => (await db.query(`select id from locais where tipo = 'apto' and nome = '${n}'`)).rows[0].id
+const A301 = await apto(301), A302 = await apto(302), A303 = await apto(303), A304 = await apto(304)
 
-const lanc = (local, pct, ini, fim, colabs, status = 'concluido') => [
-  `insert into lancamentos (tipo, obra_id, tarefa_id, local_id, percentual, inicio, termino, status)
-   values ('tarefa', 1, 1, ${local}, ${pct}, '${ini}', ${fim ? `'${fim}'` : 'null'}, '${status}')`,
-  ...colabs.map(([c, p]) => `insert into lancamento_colaboradores (lancamento_id, colaborador_id, participacao)
-   values (currval('lancamentos_id_seq'), ${c}, ${p})`),
-  `select l.valor_total::float total, array_agg(lc.valor::float order by lc.colaborador_id) partes
+// tarefa por apto (R$ 100) e valor por função na obra A (Encanador 5.500 → 28,41/h; Ajudante 3.500 → 18,08/h)
+await db.exec(`
+  insert into tarefas_obra (obra_id, codigo, descricao, disciplina, nivel) values (1, '06.01', 'Enfiação apto', 'ELE', 'apto');
+  insert into precos (tarefa_id, valor, vigente_desde) values (2, 100, '2026-01-01');
+  insert into obra_funcao_valor (obra_id, funcao_id, salario_referencia, vigente_desde) values (1, 1, 5500, '2026-01-01'), (1, 2, 3500, '2026-01-01');
+`)
+const PEX = 1, ENF = 2
+
+// monta a chamada da RPC lancar()
+const L = (p) => `select lancar('${JSON.stringify({ obra_id: 1, tipo: 'tarefa', ...p })}'::jsonb) as id`
+const tarefa = (locais, pct, ini, fim, colabs, t = PEX) => L({
+  inicio: ini, termino: fim,
+  itens: locais.map(l => ({ tarefa_id: t, local_id: l, percentual: pct })),
+  colaboradores: colabs.map(c => Array.isArray(c) ? { id: c[0], participacao: c[1] } : { id: c }),
+})
+const ultimo = async () => (await db.query(`select max(id)::int id from lancamentos`)).rows[0].id
+const valores = async id => (await db.query(
+  `select l.valor_total::float total, l.horas::float horas, l.status,
+          array_agg(lc.valor::float order by lc.colaborador_id) partes,
+          array_agg(lc.participacao::float order by lc.colaborador_id) divisao
      from lancamentos l join lancamento_colaboradores lc on lc.lancamento_id = l.id
-    where l.id = currval('lancamentos_id_seq') group by l.valor_total`,
-]
+    where l.id = ${id} group by l.id`)).rows[0]
+async function confere(nome, fn) {
+  try { const r = await fn(); if (r === true) { ok++; console.log(`✓ ${nome}`) } else { falhas++; console.log(`✗ ${nome}:`, JSON.stringify(r)) } }
+  catch (e) { falhas++; console.log(`✗ ${nome}: ${e.message}`) }
+}
 
-// --- Lançamentos
-await esperaTx('líder lança 60% do 4º pav, Davi 60 / Bruno 40 → R$ 327,27', L1,
-  lanc(P4, 60, '2026-11-20 07:00-03', '2026-11-20 17:00-03', [[1, 60], [2, 40]]),
-  { check: r => r[0].total === 327.27 && r[0].partes[0] === 196.36 && r[0].partes[1] === 130.91 })
-await esperaTx('mesmo item com mais 50% → barrado (só cabem 40%)', L1,
-  lanc(P4, 50, '2026-11-21 07:00-03', '2026-11-21 17:00-03', [[3, 100]]), { erro: 'já tem 60' })
-await esperaTx('mesmo item com mais 40% → ok, fecha 100%', L1,
-  lanc(P4, 40, '2026-11-21 07:00-03', '2026-11-21 17:00-03', [[3, 100]]))
-await esperaTx('3º pav (peso 0,5) 100% → R$ 272,73', L1,
-  lanc(P3, 100, '2026-11-24 07:00-03', '2026-11-24 12:00-03', [[3, 100]]),
-  { check: r => r[0].total === 272.73 })
-await esperaTx('Davi em horário sobreposto → barrado', L1,
-  lanc(P5, 50, '2026-11-20 15:00-03', '2026-11-20 18:00-03', [[1, 100]]), { erro: 'sem_sobreposicao|conflicting' })
-await esperaTx('Davi abre tarefa (em execução)', L1,
-  lanc(P5, 50, '2026-11-25 07:00-03', null, [[1, 100]], 'em_execucao'))
-await esperaTx('Davi abre outra tarefa com a primeira aberta → barrado', L1,
-  lanc(P5, 10, '2026-11-26 07:00-03', null, [[1, 100]], 'em_execucao'), { erro: 'sem_sobreposicao|conflicting' })
-await esperaTx('divisão somando 90% → barrado', L1,
-  lanc(P5, 10, '2026-11-27 07:00-03', '2026-11-27 09:00-03', [[2, 50], [3, 40]]), { erro: 'somar 100' })
-await esperaTx('término antes do início → barrado', L1,
-  lanc(P5, 10, '2026-11-27 17:00-03', '2026-11-27 07:00-03', [[2, 100]]), { erro: 'termino_depois' })
-await esperaTx('início no futuro → barrado', L1,
-  lanc(P5, 10, '2030-01-01 07:00-03', null, [[2, 100]], 'em_execucao'), { erro: 'futuro' })
+// --- Funções de apoio
+await espera('horas 07:00–17:00 descontam o almoço → 9 h', G,
+  `select horas_uteis('2026-11-20 07:00-03', '2026-11-20 17:00-03')::float h`, { check: r => r[0].h === 9 })
+await espera('horas 11:30–12:30 → 0,5 h', G,
+  `select horas_uteis('2026-11-20 11:30-03', '2026-11-20 12:30-03')::float h`, { check: r => r[0].h === 0.5 })
+await espera('horas de dois dias (07:00 de um dia a 09:00 do outro) → 25 h', G,
+  `select horas_uteis('2026-11-20 07:00-03', '2026-11-21 09:00-03')::float h`, { check: r => r[0].h === 25 })
+await espera('divisão padrão: 2 oficiais + 1 ajudante → 30/40/30', G,
+  `select colaborador_id, participacao::float p from divisao_padrao(array[1, 2, 3])`,
+  { check: r => r.map(x => x.p).join() === '30,40,30' })
+await espera('divisão padrão: 3 do mesmo grupo → soma 100', G,
+  `select sum(participacao)::float s from divisao_padrao(array[1, 3, 1000])`, { check: r => r[0].s === 100 })
 
+// --- Lançamentos de tarefa
+await espera('líder lança 60% do 4º pav, Davi + Bruno na divisão padrão (60/40) → R$ 327,27', L1,
+  tarefa([P4], 60, '2026-11-20 07:00-03', '2026-11-20 17:00-03', [1, 2]))
+await confere('…valor dividido 196,36 / 130,91 e 9 h', async () => {
+  const v = await valores(1)
+  return (v.total === 327.27 && v.partes.join() === '196.36,130.91' && v.divisao.join() === '60,40' && v.horas === 9) || v
+})
+await espera('mesmo item com mais 50% → barrado (só cabem 40%)', L1,
+  tarefa([P4], 50, '2026-11-21 07:00-03', '2026-11-21 17:00-03', [3]), { erro: 'já tem 60' })
+await espera('mesmo item com mais 40% → ok, fecha 100%', L1,
+  tarefa([P4], 40, '2026-11-21 07:00-03', '2026-11-21 17:00-03', [3]))
+await espera('3º pav (peso 0,5) 100% → R$ 272,73', L1,
+  tarefa([P3], 100, '2026-11-24 07:00-03', '2026-11-24 12:00-03', [3]))
+await confere('…valor do 3º pav', async () => (await valores(await ultimo())).total === 272.73)
+await espera('vários aptos num lançamento só (301 a 304, 100%) → R$ 400', L1,
+  tarefa([A301, A302, A303, A304], 100, '2026-11-25 07:00-03', '2026-11-25 17:00-03', [3], ENF))
+await confere('…4 itens, R$ 400 para o Caio', async () => {
+  const id = await ultimo()
+  const n = (await db.query(`select count(*)::int n from lancamento_itens where lancamento_id = ${id}`)).rows[0].n
+  const v = await valores(id)
+  return (n === 4 && v.total === 400 && v.partes[0] === 400) || { n, v }
+})
+await espera('apto já 100% → barrado', L1,
+  tarefa([A302], 10, '2026-11-26 13:00-03', '2026-11-26 14:00-03', [2], ENF), { erro: '302 já tem 100' })
+await espera('tarefa por apto num pavimento → barrado', L1,
+  tarefa([P5], 100, '2026-11-26 13:00-03', '2026-11-26 14:00-03', [2], ENF), { erro: 'lançada por apto' })
+await espera('Davi em horário sobreposto → barrado', L1,
+  tarefa([P5], 50, '2026-11-20 15:00-03', '2026-11-20 18:00-03', [1]), { erro: 'sem_sobreposicao|conflicting' })
+await espera('Davi abre tarefa (em execução, 50% do 5º pav reservado)', L1,
+  tarefa([P5], 50, '2026-11-27 07:00-03', null, [1]))
+const ABERTO = await ultimo()
+await espera('Davi abre outra tarefa com a primeira aberta → barrado', L1,
+  tarefa([A305 = await apto(305)], 100, '2026-11-28 07:00-03', null, [1], ENF), { erro: 'sem_sobreposicao|conflicting' })
+await espera('5º pav: reserva em execução conta na trava (60% → barrado)', L1,
+  tarefa([P5], 60, '2026-11-26 07:00-03', '2026-11-26 09:00-03', [2]), { erro: 'já tem 50' })
+await espera('em execução aparece na grade', L1,
+  `select percentual, em_execucao from execucao_itens where local_id = ${P5}`, { check: r => r[0].percentual === 50 && r[0].em_execucao })
+await espera('divisão somando 90% → barrado', L1,
+  tarefa([P5], 10, '2026-11-26 07:00-03', '2026-11-26 09:00-03', [[2, 50], [3, 40]]), { erro: 'somar 100' })
+await espera('sem colaborador → barrado', L1, tarefa([P5], 10, '2026-11-26 07:00-03', '2026-11-26 09:00-03', []), { erro: 'pelo menos um colaborador' })
+await espera('sem local → barrado', L1, tarefa([], 10, '2026-11-26 07:00-03', '2026-11-26 09:00-03', [2]), { erro: 'pelo menos um local' })
+await esperaTx('lançamento direto pela API sem colaborador → barrado no fim da transação', L1, [
+  `insert into lancamentos (tipo, obra_id, descricao, inicio, termino, status) values ('adicional', 1, 'x', '2026-11-26 07:00-03', '2026-11-26 08:00-03', 'concluido')`],
+  { erro: 'pelo menos um colaborador' })
+await espera('término antes do início → barrado', L1,
+  tarefa([P5], 10, '2026-11-26 17:00-03', '2026-11-26 07:00-03', [2]), { erro: 'termino_depois' })
+await espera('início no futuro → barrado', L1,
+  tarefa([P5], 10, '2030-01-01 07:00-03', null, [2]), { erro: 'futuro' })
+await espera('líder NÃO infla a quantidade do item', L1,
+  `update lancamento_itens set quantidade = 10 where lancamento_id = ${ABERTO} returning quantidade::float q, valor::float v`,
+  { check: r => r[0].q === 1 && r[0].v === 272.73 })
+
+// --- Concluir
+await espera('gestor NÃO aprova o que está em execução', G, `update lancamentos set status = 'aprovado' where id = ${ABERTO}`, { erro: 'concluídos' })
+await espera('concluir com 30% (fez menos que o reservado) → R$ 163,64', L1,
+  `select concluir_lancamento(${ABERTO}, '2026-11-27 12:00-03', '[{"id": ${(await db.query(`select id from lancamento_itens where lancamento_id = ${ABERTO}`)).rows[0].id}, "percentual": 30}]')`)
+await confere('…concluído, 5 h, R$ 163,64', async () => {
+  const v = await valores(ABERTO)
+  return (v.status === 'concluido' && v.horas === 5 && v.total === 163.64) || v
+})
+await espera('concluir de novo → barrado', L1, `select concluir_lancamento(${ABERTO}, '2026-11-27 13:00-03')`, { erro: 'não está mais em execução' })
+await espera('aberto em 2 aptos, concluído só 1 (o outro com 0%)', L1,
+  tarefa([A305, await apto(306)], 100, '2026-11-28 07:00-03', null, [1], ENF))
+await confere('…o apto com 0% sai do lançamento e fica livre', async () => {
+  const id = await ultimo()
+  const itens = (await db.query(`select id from lancamento_itens where lancamento_id = ${id} order by id`)).rows
+  await como(L1, () => db.query(`select concluir_lancamento(${id}, '2026-11-28 10:00-03', '[{"id": ${itens[0].id}, "percentual": 100}, {"id": ${itens[1].id}, "percentual": 0}]')`))
+  const v = await valores(id)
+  const livre = (await db.query(`select count(*)::int n from execucao_itens where local_id = ${await apto(306)}`)).rows[0].n
+  return (v.total === 100 && livre === 0) || { v, livre }
+})
+
+// --- Adicional, retrabalho, improdutivo e prêmio
+await espera('adicional 07:00–09:00: Davi 2 h × 28,41 + Bruno 2 h × 18,08', L1,
+  L({ tipo: 'adicional', descricao: 'ajuste de prumada', inicio: '2026-11-30 07:00-03', termino: '2026-11-30 09:00-03', colaboradores: [{ id: 1 }, { id: 2 }], valor_total: 5000 }))
+await confere('…R$ 56,82 + R$ 36,16 = R$ 92,98 (valor digitado ignorado)', async () => {
+  const v = await valores(await ultimo())
+  return (v.total === 92.98 && v.partes.join() === '56.82,36.16' && v.divisao.every(p => p === null)) || v
+})
+await espera('adicional sem descrição → barrado', L1,
+  L({ tipo: 'adicional', inicio: '2026-11-30 13:00-03', termino: '2026-11-30 14:00-03', colaboradores: [{ id: 1 }] }), { erro: 'adicional_tem_descricao' })
+await espera('adicional numa obra sem valor por função → barrado', L2,
+  L({ obra_id: 2, tipo: 'adicional', descricao: 'x', inicio: '2026-11-30 13:00-03', termino: '2026-11-30 14:00-03', colaboradores: [{ id: 3 }] }), { erro: 'não tem valor definido' })
+await espera('retrabalho sem causa → barrado', L1,
+  L({ tipo: 'retrabalho', inicio: '2026-12-01 07:00-03', termino: '2026-12-01 09:00-03', itens: [{ tarefa_id: PEX, local_id: P4 }], colaboradores: [{ id: 3 }] }), { erro: 'retrabalho_tem_causa' })
+await espera('retrabalho no item já 100% → ok, pago pelas horas', L1,
+  L({ tipo: 'retrabalho', causa: 'vazamento no teste', inicio: '2026-12-01 07:00-03', termino: '2026-12-01 09:00-03', itens: [{ tarefa_id: PEX, local_id: P4 }], colaboradores: [{ id: 3 }] }))
+await confere('…Caio 2 h × 28,41 = R$ 56,82; o item continua 100%', async () => {
+  const v = await valores(await ultimo())
+  const pct = (await db.query(`select percentual from execucao_itens where local_id = ${P4}`)).rows[0].percentual
+  return (v.total === 56.82 && pct === 100) || { v, pct }
+})
+await espera('improdutivo (chuva) → R$ 0', L1,
+  L({ tipo: 'improdutivo', motivo_improdutivo: 'Chuva', inicio: '2026-12-01 13:00-03', termino: '2026-12-01 15:00-03', colaboradores: [{ id: 3 }] }))
+await confere('…valor 0', async () => (await valores(await ultimo())).total === 0)
+await espera('líder NÃO lança prêmio', L1,
+  L({ tipo: 'premio', descricao: 'mutirão', valor_total: 300, inicio: '2026-12-01 07:00-03', termino: '2026-12-01 08:00-03', colaboradores: [{ id: 1 }] }), { erro: 'Prêmio' })
+await espera('gestor lança prêmio de R$ 300 para Davi e Caio', G,
+  L({ tipo: 'premio', descricao: 'mutirão', valor_total: 300, inicio: '2026-12-02 07:00-03', termino: '2026-12-02 08:00-03', colaboradores: [{ id: 1 }, { id: 3 }] }))
+await confere('…R$ 150 para cada', async () => (await valores(await ultimo())).partes.join() === '150,150')
+
+// --- Aprovação e cancelamento
 await espera('líder NÃO aprova', L1, `update lancamentos set status = 'aprovado' where id = 1`, { erro: 'Só o gestor' })
 await espera('líder NÃO apaga', L1, `delete from lancamentos where id = 1 returning id`, { check: r => r.length === 0 })
 await espera('gestor aprova', G, `update lancamentos set status = 'aprovado' where id = 1 returning aprovado_por`, { check: r => r[0].aprovado_por === G })
-await espera('líder NÃO altera aprovado', L1, `update lancamentos set percentual = 10 where id = 1`, { erro: 'aprovado' })
-await espera('cancelar sem motivo → barrado', L1, `update lancamentos set status = 'cancelado' where id = 3`, { erro: 'cancelado_tem_motivo' })
+await espera('líder NÃO altera item aprovado', L1, `update lancamento_itens set percentual = 10 where lancamento_id = 1`, { erro: 'aprovado' })
+await espera('líder NÃO tira colaborador de aprovado', L1, `delete from lancamento_colaboradores where lancamento_id = 1 returning 1`, { check: r => r.length === 0 })
+const L3 = (await db.query(`select lancamento_id id from lancamento_itens where local_id = ${P3}`)).rows[0].id
+await espera('cancelar sem motivo → barrado', L1, `update lancamentos set status = 'cancelado' where id = ${L3}`, { erro: 'cancelado_tem_motivo' })
 await espera('cancelar com motivo libera o item', L1,
-  `update lancamentos set status = 'cancelado', justificativa = 'lançado errado' where local_id = ${P3} and status = 'concluido' returning id`)
-await esperaTx('após cancelar, 3º pav pode ser lançado de novo', L1,
-  lanc(P3, 100, '2026-11-24 13:00-03', '2026-11-24 17:00-03', [[3, 100]]))
-
-await espera('líder tenta valor manual em adicional → zerado', L1,
-  `insert into lancamentos (tipo, obra_id, descricao, inicio, termino, status, valor_total)
-   values ('adicional', 1, 'ajuste de prumada', '2026-11-28 07:00-03', '2026-11-28 09:00-03', 'concluido', 5000) returning valor_total`,
-  { check: r => r[0].valor_total === null })
-await espera('líder NÃO lança prêmio', L1,
-  `insert into lancamentos (tipo, obra_id, descricao, inicio) values ('premio', 1, 'mutirão', '2026-11-28 07:00-03')`, { erro: 'Prêmio' })
-await espera('retrabalho sem causa → barrado', L1,
-  `insert into lancamentos (tipo, obra_id, tarefa_id, local_id, inicio) values ('retrabalho', 1, 1, ${P4}, '2026-11-28 10:00-03')`,
-  { erro: 'retrabalho_tem_causa' })
+  `update lancamentos set status = 'cancelado', justificativa = 'lançado errado' where id = ${L3} returning id`)
+await espera('…3º pav sai da grade', L1, `select * from execucao_itens where local_id = ${P3}`, { check: r => r.length === 0 })
+await espera('após cancelar, 3º pav pode ser lançado de novo', L1,
+  tarefa([P3], 100, '2026-11-24 13:00-03', '2026-11-24 17:00-03', [3]))
+await espera('cancelado NÃO reabre', G, `update lancamentos set status = 'concluido' where id = ${L3}`, { erro: 'lançamento novo' })
+await espera('recusar com motivo (gestor)', G,
+  `update lancamentos set status = 'recusado', justificativa = 'foto não confere' where id = ${ABERTO} returning id`)
+await espera('…recusado libera os 30% do 5º pav', L1, `select * from execucao_itens where local_id = ${P5}`, { check: r => r.length === 0 })
+await espera('detalhe traz local legível e nomes', L1,
+  `select itens->0->>'local' local, colaboradores->0->>'nome' nome from lancamentos_detalhe where id = 1`,
+  { check: r => r[0].local === 'Torre Única · 4º Pavimento' && r[0].nome === 'Bruno' })
 
 // --- Visibilidade entre líderes
 await espera('líder da obra B NÃO lança na obra A', L2,
@@ -155,14 +266,12 @@ await espera('líder da obra A vê salários de quem trabalhou com ele', L1, `se
 await espera('líder vê todos os colaboradores ativos para escolher', L2, `select id from colaboradores`, { check: r => r.length === 3 })
 
 // D12: Caio trabalha na obra B → Beto passa a ver as tarefas do Caio na obra A
-await db.exec(`insert into tarefas_obra (obra_id, descricao, disciplina, nivel) values (2, 'Verba teste', 'HDS', 'verba');
-               insert into precos (tarefa_id, valor, vigente_desde) values (2, 100, '2026-01-01');
+const VERBA = (await db.query(`insert into tarefas_obra (obra_id, descricao, disciplina, nivel) values (2, 'Verba teste', 'HDS', 'verba') returning id`)).rows[0].id
+await db.exec(`insert into precos (tarefa_id, valor, vigente_desde) values (${VERBA}, 100, '2026-01-01');
                insert into locais (obra_id, tipo, nome) values (2, 'area_comum', 'Térreo');`)
 const AC = (await db.query(`select id from locais where obra_id = 2`)).rows[0].id
-await esperaTx('Beto lança Caio na obra B', L2, [
-  `insert into lancamentos (tipo, obra_id, tarefa_id, local_id, percentual, inicio, termino, status)
-   values ('tarefa', 2, 2, ${AC}, 100, '2026-11-30 07:00-03', '2026-11-30 10:00-03', 'concluido')`,
-  `insert into lancamento_colaboradores (lancamento_id, colaborador_id, participacao) values (currval('lancamentos_id_seq'), 3, 100)`])
+await espera('Beto lança Caio na obra B', L2,
+  L({ obra_id: 2, inicio: '2026-12-03 07:00-03', termino: '2026-12-03 10:00-03', itens: [{ tarefa_id: VERBA, local_id: AC, percentual: 100 }], colaboradores: [{ id: 3 }] }))
 await espera('Beto agora vê as tarefas do Caio na obra A (e só as dele)', L2,
   `select distinct l.obra_id from lancamentos l order by 1`, { check: r => r.length === 2 })
 await espera('Beto vê o salário do Caio, mas não o do Davi', L2, `select colaborador_id from salarios`, { check: r => r.length === 1 && r[0].colaborador_id === 3 })
