@@ -18,9 +18,9 @@ export default function Obra() {
     <>
       <h2>{obra.nome} <span className="sutil">{obra.sigla}</span></h2>
       <nav className="abas">
-        <NavLink end to="">Locais</NavLink>
-        <NavLink to="tarefas">Tarefas e preços</NavLink>
-        <NavLink to="funcoes">Valor por função</NavLink>
+        <NavLink end to={`/obras/${id}`}>Locais</NavLink>
+        <NavLink to={`/obras/${id}/tarefas`}>Tarefas e preços</NavLink>
+        <NavLink to={`/obras/${id}/funcoes`}>Valor por função</NavLink>
       </nav>
       <Routes>
         <Route index element={<Locais obra={obra} />} />
