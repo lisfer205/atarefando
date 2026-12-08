@@ -4,6 +4,8 @@ import { supabase, msgErro } from '../lib/supabase'
 import { useAuth } from '../lib/auth'
 import { brl, lerCSV, paraNumero, NIVEIS } from '../lib/util'
 import { todas } from '../lib/lancamento'
+import { Pencil } from 'lucide-react'
+import { BotaoIcone, EnviarArquivo } from '../components/ui'
 
 export default function Obra() {
   const { id } = useParams()
@@ -135,13 +137,13 @@ function Locais({ obra }) {
               <label>Aptos por pavimento<input type="number" min="1" value={torre.aptos} onChange={e => setTorre({ ...torre, aptos: e.target.value })} required /></label>
             </div>
             <label>Sufixo do apto (ex.: A → 1503A)<input value={torre.sufixo} onChange={e => setTorre({ ...torre, sufixo: e.target.value })} /></label>
-            <label>Pesos diferentes de 1 (ex.: 3=0,5)<input value={torre.pesos} onChange={e => setTorre({ ...torre, pesos: e.target.value })} placeholder="3=0,5" /></label>
+            <label>Pesos diferentes de 1 (ex.: 3=0,5)<input value={torre.pesos} onChange={e => setTorre({ ...torre, pesos: e.target.value })} placeholder="Ex.: 3=0,5 (3º pavimento vale meio)" /></label>
             <p className="sutil pequeno">Aptos numerados como pavimento × 100 + número (301, 302…). Pavimento meio apto, meio lazer: peso 0,5.</p>
             <button>Gerar</button>
           </form>
           <form className="cartao" onSubmit={criarArea}>
             <h3>Nova área comum</h3>
-            <label>Nome<input value={area} onChange={e => setArea(e.target.value)} placeholder="Térreo, Subsolo 1, Cobertura, Lazer…" required /></label>
+            <label>Nome<input value={area} onChange={e => setArea(e.target.value)} placeholder="Ex.: Subsolo 1" required /></label>
             <button>Adicionar</button>
           </form>
         </div>
@@ -172,10 +174,7 @@ function Tarefas({ obra }) {
 
   const nomeTorre = id => torres.find(t => t.id === id)?.nome ?? 'Todas'
 
-  async function lerArquivo(e) {
-    const arq = e.target.files[0]
-    e.target.value = ''
-    if (!arq) return
+  async function lerArquivo(arq) {
     setErro(''); setAviso('')
     const linhas = lerCSV(await arq.text())
     const semTorre = new Set()
@@ -255,7 +254,7 @@ function Tarefas({ obra }) {
           <h3>Importar tabela de preços</h3>
           <p className="sutil pequeno">CSV gerado por <code>scripts/importar_tabela_servicos.py</code> a partir da aba SERVIÇOS do orçamento (valores sem imposto).
             Se a tabela tem preço por torre, cadastre as torres antes, com o mesmo nome.</p>
-          <input type="file" accept=".csv" onChange={lerArquivo} />
+          <EnviarArquivo aceitar=".csv" dica="CSV gerado a partir da aba SERVIÇOS" aoEscolher={lerArquivo} />
         </div>
       )}
       {previa && (
@@ -279,7 +278,7 @@ function Tarefas({ obra }) {
       )}
 
       <div className="linha">
-        <input className="busca" placeholder="Buscar tarefa…" value={filtro} onChange={e => setFiltro(e.target.value)} />
+        <input className="busca" placeholder="Buscar por código ou descrição" value={filtro} onChange={e => setFiltro(e.target.value)} />
         <span className="sutil">{visiveis.length} de {tarefas.length}</span>
       </div>
       <div className="tabela-rolavel">
@@ -299,7 +298,7 @@ function Tarefas({ obra }) {
                     : NIVEIS[t.nivel]}
                 </td>
                 <td>{nomeTorre(t.torre_id)}</td>
-                <td className="num">{gestor ? <button className="link" onClick={() => mudarPreco(t)}>{brl(t.preco_atual)}</button> : brl(t.preco_atual)}</td>
+                <td className="num"><span className="valor-editavel">{brl(t.preco_atual)}{gestor && <BotaoIcone icone={Pencil} titulo="Mudar preço" tamanho={15} aoClicar={() => mudarPreco(t)} />}</span></td>
               </tr>
             ))}
           </tbody>
@@ -350,7 +349,7 @@ function ValorFuncao({ obra }) {
               return (
                 <tr key={f.id}>
                   <td>{f.nome}</td>
-                  <td className="num">{gestor ? <button className="link" onClick={() => definir(f)}>{v ? brl(v.salario_referencia) : 'definir'}</button> : (v ? brl(v.salario_referencia) : '—')}</td>
+                  <td className="num"><span className="valor-editavel">{v ? brl(v.salario_referencia) : <span className="sutil">—</span>}{gestor && <BotaoIcone icone={Pencil} titulo="Definir salário de referência" tamanho={15} aoClicar={() => definir(f)} />}</span></td>
                   <td className="num">{v ? brl(v.diaria) : '—'}</td>
                   <td className="num">{v ? brl(v.valor_hora) : '—'}</td>
                   <td>{v ? new Date(v.vigente_desde + 'T12:00').toLocaleDateString('pt-BR') : ''}</td>

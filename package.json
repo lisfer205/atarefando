@@ -1,7 +1,7 @@
 {
   "name": "atarefando",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.2.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -10,7 +10,9 @@
     "test:db": "node supabase/tests/esquema.test.mjs supabase/migrations"
   },
   "dependencies": {
+    "@fontsource-variable/source-sans-3": "^5.3.2",
     "@supabase/supabase-js": "^2.120.0",
+    "lucide-react": "^1.89.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "react-router-dom": "^7.18.7"

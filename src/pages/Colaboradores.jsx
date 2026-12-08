@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useState } from 'react'
 import { supabase, msgErro } from '../lib/supabase'
 import { brl, lerCSV, lerTexto, paraNumero, dataISO } from '../lib/util'
+import { ArrowLeftRight, Pencil, Trash2, X } from 'lucide-react'
+import { BotaoIcone, Chave, EnviarArquivo } from '../components/ui'
 
 const CATEGORIAS = { oficial: 'Oficial', meio_oficial: 'Meio oficial', ajudante: 'Ajudante', nao_producao: 'Não produção (só folha)' }
 const CC_SURYA = '951'
@@ -48,10 +50,7 @@ export default function Colaboradores() {
   useEffect(() => { carregar() }, [])
 
   // ------------------------------------------------------------------ importação
-  async function abrirArquivo(e) {
-    const arq = e.target.files[0]
-    e.target.value = ''
-    if (!arq) return
+  async function abrirArquivo(arq) {
     setErro(''); setAviso('')
     const linhas = normalizar(lerCSV(await lerTexto(arq)))
     if (!linhas.length) return setErro('Não encontrei colaboradores no arquivo. Use o CSV "Colaboradores Ativos" do LG.')
@@ -150,7 +149,7 @@ export default function Colaboradores() {
           {!importacao ? (
             <>
               <p className="sutil pequeno">Use o CSV <b>Colaboradores Ativos</b> do LG (o mesmo do RPA). Atualiza quem já existe pela matrícula.</p>
-              <input type="file" accept=".csv,.CSV" onChange={abrirArquivo} />
+              <EnviarArquivo aceitar=".csv,.CSV" dica="CSV Colaboradores Ativos do LG" aoEscolher={abrirArquivo} />
             </>
           ) : (
             <>
@@ -216,8 +215,8 @@ export default function Colaboradores() {
                   </select>
                 </td>
                 <td>{c.centro_custo}</td>
-                <td className="num"><button className="link" onClick={() => mudarSalario(c)}>{c.salario ? brl(c.salario.valor) : 'definir'}</button></td>
-                <td><button className="link" onClick={() => mudar(c, { ativo: !c.ativo })}>{c.ativo ? 'Ativo' : 'Inativo'}</button></td>
+                <td className="num"><span className="valor-editavel">{c.salario ? brl(c.salario.valor) : <span className="sutil">—</span>}<BotaoIcone icone={Pencil} titulo="Mudar salário" tamanho={15} aoClicar={() => mudarSalario(c)} /></span></td>
+                <td><Chave ligado={c.ativo} aoMudar={v => mudar(c, { ativo: v })} rotulo="Ativo" rotuloDesligado="Inativo" /></td>
               </tr>
             ))}
           </tbody>
@@ -307,8 +306,8 @@ function Funcoes({ funcoes, recarregar, setErro }) {
                 </td>
                 <td className="sutil pequeno">{descreverUso(fn) || 'sem uso'}</td>
                 <td className="acoes">
-                  <button className="link" onClick={salvar}>Salvar</button>
-                  <button className="link" onClick={() => setEditando(null)}>Cancelar</button>
+                  <button className="mini" onClick={salvar}>Salvar</button>
+                  <BotaoIcone icone={X} titulo="Cancelar" aoClicar={() => setEditando(null)} />
                 </td>
               </tr>
             ) : (
@@ -318,10 +317,10 @@ function Funcoes({ funcoes, recarregar, setErro }) {
                 <td>{divisao(fn)}</td>
                 <td className="sutil pequeno">{usos(fn) ? descreverUso(fn) : 'sem uso'}</td>
                 <td className="acoes">
-                  <button className="link" onClick={() => setEditando({ id: fn.id, nome: fn.nome, categoria: fn.categoria, grupo_divisao: fn.grupo_divisao })}>Editar</button>
+                  <BotaoIcone icone={Pencil} titulo="Editar" aoClicar={() => setEditando({ id: fn.id, nome: fn.nome, categoria: fn.categoria, grupo_divisao: fn.grupo_divisao })} />
                   {usos(fn)
-                    ? <button className="link" onClick={() => setSubstituindo({ de: fn.id, para: '' })} title="Em uso: não pode ser excluída">Substituir</button>
-                    : <button className="link perigo" onClick={() => excluir(fn)}>Excluir</button>}
+                    ? <BotaoIcone icone={ArrowLeftRight} titulo="Substituir por outra (em uso: não pode ser excluída)" aoClicar={() => setSubstituindo({ de: fn.id, para: '' })} />
+                    : <BotaoIcone icone={Trash2} titulo="Excluir" perigo aoClicar={() => excluir(fn)} />}
                 </td>
               </tr>
             ))}
@@ -347,7 +346,7 @@ function Funcoes({ funcoes, recarregar, setErro }) {
       )}
 
       <form className="linha" onSubmit={criar}>
-        <input placeholder="Nova função" value={nova.nome} onChange={e => setNova({ ...nova, nome: e.target.value })} required />
+        <input placeholder="Nome da função operacional" value={nova.nome} onChange={e => setNova({ ...nova, nome: e.target.value })} required />
         <select value={nova.categoria} onChange={e => setNova({ ...nova, categoria: e.target.value, grupo_divisao: e.target.value === 'ajudante' ? 'ajudante' : 'oficial' })}>
           {Object.entries(CATEGORIAS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
         </select>

@@ -46,8 +46,8 @@ export default function Obras() {
       {gestor && (
         <form className="cartao linha-form" onSubmit={criar}>
           <h3>Nova obra</h3>
-          <input placeholder="Nome (ex.: Wish Gran Six)" value={nova.nome} onChange={e => setNova({ ...nova, nome: e.target.value })} required />
-          <input placeholder="Sigla (WGS)" value={nova.sigla} onChange={e => setNova({ ...nova, sigla: e.target.value })} maxLength={6} />
+          <input placeholder="Nome da obra" value={nova.nome} onChange={e => setNova({ ...nova, nome: e.target.value })} required />
+          <input placeholder="Sigla (até 6 letras)" value={nova.sigla} onChange={e => setNova({ ...nova, sigla: e.target.value })} maxLength={6} />
           <input placeholder="Cidade" value={nova.cidade} onChange={e => setNova({ ...nova, cidade: e.target.value })} />
           <button>Cadastrar</button>
         </form>

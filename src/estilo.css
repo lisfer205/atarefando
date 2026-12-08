@@ -14,10 +14,10 @@
   --area-fundo: #fff7e6;
   --raio: 10px;
   color-scheme: light;
-  font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  font-family: 'Source Sans 3 Variable', 'Source Sans Pro', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
   color: var(--texto);
   background: var(--fundo);
-  font-size: 15px;
+  font-size: 16px;
 }
 :root[data-tema='escuro'] {
   --azul: #6f9be0;
@@ -36,7 +36,7 @@
   color-scheme: dark;
 }
 :root[data-tema='escuro'] .topo { background: #0b1d3a; }
-:root[data-tema='escuro'] button:not(.link):not(.chip):not(.secundario):not(.rotulo-pav):not(.tema):not(.cel):not(.colab):not(.tarefa) { background: #2f5fa8; }
+:root[data-tema='escuro'] button:not(.link):not(.chip):not(.secundario):not(.rotulo-pav):not(.tema):not(.cel):not(.colab):not(.tarefa):not(.icone):not(.chave):not(.sair):not(.seg) { background: #2f5fa8; }
 * { box-sizing: border-box; }
 body { margin: 0; }
 h1, h2, h3 { margin: 0 0 .6rem; }
@@ -251,3 +251,70 @@ tr.total td { font-weight: 600; background: var(--cabecalho-tabela); }
   .barra-aprovar { top: 0; }
   button.cel { min-width: 44px; min-height: 40px; }
 }
+
+/* ===================== Botões, chave, upload e janela ===================== */
+/* Botão só com ícone */
+button.icone {
+  background: transparent; color: var(--sutil); padding: .35rem; min-height: 0; border-radius: 8px;
+  display: inline-flex; align-items: center; justify-content: center; font-weight: normal;
+}
+button.icone:hover { background: var(--azul-claro); color: var(--azul); filter: none; }
+button.icone.perigo { color: var(--vermelho); }
+button.icone.perigo:hover { background: var(--erro-fundo); }
+.topo button.icone { color: #fff; }
+.topo button.icone:hover { background: rgba(255, 255, 255, .15); color: #fff; }
+.login-tema button.icone { color: var(--texto); border: 1px solid var(--borda); }
+.valor-editavel { display: inline-flex; align-items: center; gap: .15rem; }
+button.mini { min-height: 30px; padding: .2rem .7rem; font-size: .85rem; }
+button.secundario.mini { margin-left: .4rem; }
+
+/* Chave liga/desliga */
+button.chave { background: none; color: var(--texto); padding: .1rem 0; min-height: 0; display: inline-flex; align-items: center; gap: .45rem; font-weight: normal; }
+button.chave:hover { filter: none; }
+.chave .trilho { width: 40px; height: 22px; border-radius: 99px; background: var(--borda); position: relative; transition: background .2s; flex-shrink: 0; }
+.chave .bolinha { position: absolute; top: 3px; left: 3px; width: 16px; height: 16px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.3); transition: transform .2s; }
+.chave.ligada .trilho { background: var(--verde); }
+.chave.ligada .bolinha { transform: translateX(18px); }
+.chave-rotulo { font-size: .85rem; color: var(--sutil); }
+.chave.ligada .chave-rotulo { color: var(--texto); }
+
+/* Upload */
+.upload {
+  border: 2px dashed var(--borda); border-radius: var(--raio); padding: 1.1rem; cursor: pointer;
+  display: flex; flex-direction: column; align-items: center; gap: .3rem; text-align: center; color: var(--sutil);
+  transition: border-color .15s, background .15s;
+}
+.upload:hover, .upload.sobre, .upload:focus-visible { border-color: var(--azul); background: var(--azul-claro); color: var(--azul); outline: none; }
+.upload span { color: var(--texto); font-weight: 600; }
+.upload small { font-size: .8rem; }
+.arquivo-escolhido { display: flex; align-items: center; justify-content: space-between; gap: .5rem; padding: .4rem .6rem; border: 1px solid var(--borda); border-radius: 8px; }
+
+/* Janela */
+.fundo-janela { position: fixed; inset: 0; background: rgba(10, 16, 28, .55); z-index: 50; display: flex; align-items: flex-start; justify-content: center; padding: 4vh 1rem; overflow-y: auto; }
+.janela { background: var(--cartao); color: var(--texto); border-radius: 14px; width: 100%; box-shadow: 0 12px 40px rgba(0,0,0,.35); }
+.janela-topo { display: flex; align-items: center; justify-content: space-between; padding: .8rem 1rem .4rem; }
+.janela-topo h3 { margin: 0; }
+.janela-corpo { padding: .2rem 1rem 1rem; }
+body.com-janela { overflow: hidden; }
+
+/* Configurações */
+.cfg { padding: .7rem 0; border-bottom: 1px solid var(--borda); }
+.cfg h4 { margin: 0 0 .45rem; font-size: .9rem; color: var(--sutil); font-weight: 600; }
+.cfg select { width: 100%; }
+.cfg-quem { display: flex; flex-direction: column; }
+.cfg-quem b { font-size: 1.1rem; }
+.cfg-versao { display: flex; align-items: center; justify-content: space-between; gap: .5rem; flex-wrap: wrap; }
+.cfg-versao button, button.sair { display: inline-flex; align-items: center; gap: .4rem; }
+button.sair { width: 100%; justify-content: center; margin-top: 1rem; background: transparent; color: var(--vermelho); border: 1px solid var(--vermelho); }
+button.sair:hover { background: var(--erro-fundo); filter: none; }
+.girando { animation: girar 1s linear infinite; }
+@keyframes girar { to { transform: rotate(360deg); } }
+
+/* Segmentos (escolha única) */
+.segmentos { display: flex; border: 1px solid var(--borda); border-radius: 10px; overflow: hidden; }
+.segmentos button { flex: 1; background: transparent !important; color: var(--texto); border-radius: 0; font-weight: 500; min-height: 38px; }
+.segmentos button + button { border-left: 1px solid var(--borda); }
+.segmentos button.ligado { background: var(--azul) !important; color: #fff; }
+:root[data-tema='escuro'] .segmentos button.ligado { background: #2f5fa8 !important; }
+
+.quem-nome { opacity: .85; }

@@ -396,7 +396,7 @@ function NovoLancamento({ obraId, dados, aoSalvar }) {
           <div className="divisao">
             <p className="pequeno">
               Divisão do valor {partes ? '(editada)' : '(padrão: 60% oficiais / 40% ajudantes)'}
-              {partes && <button type="button" className="link" onClick={() => setPartes(null)}> voltar ao padrão</button>}
+              {partes && <button type="button" className="mini secundario" onClick={() => setPartes(null)}>Voltar ao padrão</button>}
             </p>
             {escolhidos.map(c => (
               <label key={c.id} className="item-pct">
@@ -441,7 +441,7 @@ function NovoLancamento({ obraId, dados, aoSalvar }) {
               )}
             </>
           )}
-          <p className="pequeno">{locais.size} local(is) escolhido(s){locais.size > 0 && <button type="button" className="link" onClick={() => setLocais(new Set())}> limpar</button>}</p>
+          <p className="pequeno">{locais.size} local(is) escolhido(s){locais.size > 0 && <button type="button" className="mini secundario" onClick={() => setLocais(new Set())}>Limpar</button>}</p>
         </section>
       )}
 
@@ -567,7 +567,7 @@ function EscolherTarefa({ tarefas, tarefaId, escolher }) {
           {disciplinas.map(d => <button type="button" key={d} className={`chip ${disc === d ? 'ligado' : ''}`} onClick={() => setDisc(d)}>{d}</button>)}
         </div>
       )}
-      <input type="search" placeholder="Buscar serviço" value={busca} onChange={e => setBusca(e.target.value)} className="busca-larga" />
+      <input type="search" placeholder="Buscar por código ou descrição" value={busca} onChange={e => setBusca(e.target.value)} className="busca-larga" />
       <div className="lista-tarefas">
         {lista.slice(0, 60).map(t => (
           <button type="button" key={t.id} className="tarefa" onClick={() => escolher(t.id)} disabled={t.preco_atual == null}>

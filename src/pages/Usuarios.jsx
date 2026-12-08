@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react'
 import { supabase, clienteSemSessao, emailDoLogin, msgErro } from '../lib/supabase'
 import { useAuth } from '../lib/auth'
+import { Pencil, X } from 'lucide-react'
+import { BotaoIcone, Chave } from '../components/ui'
 
 export default function Usuarios() {
   const { usuario: eu } = useAuth()
@@ -92,11 +94,11 @@ export default function Usuarios() {
                 <td><input value={editando.login} onChange={e => setEditando({ ...editando, login: e.target.value })} autoCapitalize="none" /></td>
                 <td colSpan={3}>
                   <input value={editando.pin} onChange={e => setEditando({ ...editando, pin: e.target.value })}
-                    placeholder="Novo PIN (deixe em branco para manter)" inputMode="numeric" style={{ width: '100%' }} />
+                    placeholder="Novo PIN (vazio = não muda)" inputMode="numeric" style={{ width: '100%' }} />
                 </td>
                 <td className="acoes">
-                  <button className="link" onClick={salvarEdicao}>Salvar</button>
-                  <button className="link" onClick={() => setEditando(null)}>Cancelar</button>
+                  <button className="mini" onClick={salvarEdicao}>Salvar</button>
+                  <BotaoIcone icone={X} titulo="Cancelar" aoClicar={() => setEditando(null)} />
                 </td>
               </tr>
             ) : (
@@ -119,8 +121,8 @@ export default function Usuarios() {
                     </div>
                   )}
                 </td>
-                <td><button className="link" onClick={() => mudar(u, { ativo: !u.ativo })}>{u.ativo ? 'Ativo' : 'Bloqueado'}</button></td>
-                <td><button className="link" onClick={() => setEditando({ id: u.id, nome: u.nome, login: u.login, pin: '' })}>Editar</button></td>
+                <td><Chave ligado={u.ativo} aoMudar={v => mudar(u, { ativo: v })} rotulo="Ativo" rotuloDesligado="Bloqueado" /></td>
+                <td><BotaoIcone icone={Pencil} titulo="Editar nome, usuário e PIN" aoClicar={() => setEditando({ id: u.id, nome: u.nome, login: u.login, pin: '' })} /></td>
               </tr>
             ))}
           </tbody>
@@ -130,8 +132,8 @@ export default function Usuarios() {
       <form className="cartao" onSubmit={criar}>
         <h3>Novo usuário</h3>
         <div className="linha">
-          <label>Nome<input value={novo.nome} onChange={e => setNovo({ ...novo, nome: e.target.value })} placeholder="Nome do líder" required /></label>
-          <label>Usuário<input value={novo.login} onChange={e => setNovo({ ...novo, login: e.target.value })} placeholder="ex.: joao.silva" autoCapitalize="none" required /></label>
+          <label>Nome<input value={novo.nome} onChange={e => setNovo({ ...novo, nome: e.target.value })} placeholder="Nome do usuário" required /></label>
+          <label>Usuário<input value={novo.login} onChange={e => setNovo({ ...novo, login: e.target.value })} placeholder="nome.sobrenome (usado no login)" autoCapitalize="none" required /></label>
           <label>PIN (6+ dígitos)<input value={novo.pin} onChange={e => setNovo({ ...novo, pin: e.target.value })} inputMode="numeric" required /></label>
           <label>Perfil
             <select value={novo.perfil} onChange={e => setNovo({ ...novo, perfil: e.target.value })}>

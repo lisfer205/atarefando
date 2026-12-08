@@ -1,6 +1,9 @@
+import { useState } from 'react'
 import { HashRouter, Routes, Route, Navigate, NavLink } from 'react-router-dom'
-import { configurado, supabase, msgErro } from './lib/supabase'
-import { BotaoTema } from './lib/tema'
+import { Settings } from 'lucide-react'
+import { configurado } from './lib/supabase'
+import Configuracoes from './components/Configuracoes'
+import { BotaoIcone } from './components/ui'
 import { AuthProvider, useAuth } from './lib/auth'
 import Login from './pages/Login'
 import Obras from './pages/Obras'
@@ -31,17 +34,9 @@ export default function App() {
   )
 }
 
-async function trocarMeuPin() {
-  const pin = prompt('Novo PIN ou senha (mínimo 6 caracteres):')
-  if (!pin) return
-  if (pin.length < 6) return alert('O PIN precisa ter pelo menos 6 caracteres.')
-  if (prompt('Digite o novo PIN de novo para confirmar:') !== pin) return alert('Os dois PINs não conferem. Nada foi alterado.')
-  const { error } = await supabase.auth.updateUser({ password: pin })
-  alert(error ? msgErro(error) : 'PIN alterado. Use o novo PIN no próximo login.')
-}
-
 function Portao() {
   const { sessao, usuario, gestor, sair } = useAuth()
+  const [config, setConfig] = useState(false)
   if (sessao === undefined || (sessao && !usuario)) return <div className="centro">Carregando…</div>
   if (!sessao) return <Login />
   if (usuario.semCadastro || !usuario.ativo) {
@@ -68,12 +63,11 @@ function Portao() {
           {gestor && <NavLink to="/usuarios">Usuários</NavLink>}
         </nav>
         <span className="quem">
-          {usuario.nome} · {gestor ? 'Gestor' : 'Líder'}
-          <button className="link" onClick={trocarMeuPin}>Meu PIN</button>
-          <button className="link" onClick={sair}>Sair</button>
-          <BotaoTema />
+          <span className="quem-nome">{usuario.nome.split(' ')[0]}</span>
+          <BotaoIcone icone={Settings} titulo="Configurações" aoClicar={() => setConfig(true)} tamanho={20} />
         </span>
       </header>
+      {config && <Configuracoes aoFechar={() => setConfig(false)} />}
       <main>
         <Routes>
           <Route path="/lancar" element={<Lancar />} />
