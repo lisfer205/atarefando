@@ -6,7 +6,7 @@ import { brl, lerCSV, paraNumero, NIVEIS } from '../lib/util'
 import { todas } from '../lib/lancamento'
 import { EyeOff, Eye, Pencil, Plus, Trash2 } from 'lucide-react'
 import { BotaoIcone, EnviarArquivo, Janela } from '../components/ui'
-import AssistenteTorre from '../components/AssistenteTorre'
+import AssistenteTorre, { AptosPorAla } from '../components/AssistenteTorre'
 
 const ehFK = e => /foreign key/i.test(e?.message ?? '')
 
@@ -172,11 +172,20 @@ function Locais({ obra }) {
     executar(supabase.from('locais').update({ peso: paraNumero(v) }).eq('id', p.id))
   }
 
-  async function novoApto(p) {
-    const sugestao = p.aptos.length ? String(Number(p.aptos.at(-1).nome.replace(/\D+$/, '')) + 1 || '') + (p.aptos.at(-1).nome.match(/\D+$/)?.[0] ?? '') : ''
-    const v = prompt(`Nome do novo apto no ${p.nome}:`, sugestao)
+  async function novoApto(p, t) {
+    // torre com alas: pergunta a ala (sugere a do último apto do andar)
+    const alas = [...new Set(t.pavimentos.flatMap(x => x.aptos.map(a => a.ala)).filter(Boolean))]
+    let ala = null
+    if (alas.length) {
+      const v = prompt(`Em qual ala? (${alas.join(', ')})`, p.aptos.at(-1)?.ala ?? alas[0])
+      if (v == null) return
+      ala = v.trim().toUpperCase() || null
+    }
+    const ultimo = [...p.aptos].reverse().find(a => (a.ala ?? null) === ala)
+    const sugestao = ultimo ? String(Number(ultimo.nome.replace(/\D+$/, '')) + 1 || '') + (ultimo.nome.match(/\D+$/)?.[0] ?? '') : ''
+    const v = prompt(`Nome do novo apto no ${p.nome}${ala ? `, ala ${ala}` : ''}:`, sugestao)
     if (!v?.trim()) return
-    executar(supabase.from('locais').insert({ obra_id: obra.id, pai_id: p.id, tipo: 'apto', nome: v.trim(), ordem: p.aptos.length + 1 }))
+    executar(supabase.from('locais').insert({ obra_id: obra.id, pai_id: p.id, tipo: 'apto', nome: v.trim(), ala, ordem: p.aptos.length + 1 }))
   }
 
   async function novoPavimento(t) {
@@ -236,12 +245,9 @@ function Locais({ obra }) {
                   <button className="rotulo-pav" onClick={() => edita && mudarPeso(p)} title={edita ? 'Mudar peso' : ''} disabled={!edita}>
                     {p.nome.replace(' Pavimento', '')}{Number(p.peso) !== 1 && <small> ×{String(p.peso).replace('.', ',')}</small>}
                   </button>
-                  <div className="aptos">
-                    {p.aptos.map(a => ed
-                      ? <button type="button" key={a.id} className={`apto ${a.ativo ? '' : 'inativa'}`} onClick={() => menuApto(a)}>{a.nome}</button>
-                      : <span key={a.id} className={`apto ${a.ativo ? '' : 'inativa'}`}>{a.nome}</span>)}
-                    {ed && <BotaoIcone icone={Plus} titulo="Novo apto neste andar" tamanho={15} aoClicar={() => novoApto(p)} />}
-                  </div>
+                  <AptosPorAla aptos={p.aptos}
+                    render={ed ? a => <button type="button" key={a.id} className={`apto ${a.ativo ? '' : 'inativa'}`} onClick={() => menuApto(a)}>{a.nome}</button> : undefined}
+                    extra={ed && <BotaoIcone icone={Plus} titulo="Novo apto neste andar" tamanho={15} aoClicar={() => novoApto(p, t)} />} />
                   {ed && (
                     <div className="ajustes-pav">
                       <BotaoIcone icone={Pencil} titulo="Renomear pavimento" tamanho={15} aoClicar={() => renomear(p, 'do pavimento')} />

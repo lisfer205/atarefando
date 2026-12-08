@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react'
+import { agruparPorAla } from '../lib/alas'
 
 // Grade para escolher os locais de uma tarefa, colorida pelo que já foi executado.
 //   nivel: apto | pavimento | torre | verba
@@ -69,7 +70,20 @@ export default function GradeLocais({ locais, nivel, torreId, execucao, selecion
                   onClick={() => alternar(disp, !todos)} title="Escolher o pavimento inteiro">
                   {p.nome.replace(' Pavimento', '')}
                 </button>
-                <div className="aptos">{p.aptos.map(a => celula(a))}</div>
+                <div className="aptos">
+                  {agruparPorAla(p.aptos).map(g => {
+                    if (!g.ala) return g.aptos.map(a => celula(a))
+                    const dispAla = g.aptos.filter(a => livre(a.id)).map(a => a.id)
+                    const todaAla = dispAla.length > 0 && dispAla.every(id => selecionados.has(id))
+                    return (
+                      <div key={g.ala} className="ala-grupo com-ala">
+                        <button type="button" className="ala-rotulo" disabled={!dispAla.length}
+                          onClick={() => alternar(dispAla, !todaAla)} title={`Escolher a ala ${g.ala} inteira deste andar`}>Ala {g.ala}</button>
+                        {g.aptos.map(a => celula(a))}
+                      </div>
+                    )
+                  })}
+                </div>
               </div>
             )
           })}

@@ -422,6 +422,17 @@ await espera('gestor edita nome, sigla e cidade', G, `update obras set nome = 'O
 await espera('obra sem lançamento é excluída com torres e áreas', G, `delete from obras where id = ${OT} returning id`)
 await espera('…locais foram junto', G, `select count(*)::int n from locais where obra_id = ${OT}`, { check: r => r[0].n === 0 })
 
+// Alas: Torre AB com ala A e ala B por andar
+await espera('assistente: torre com alas', G,
+  `select criar_torre('${JSON.stringify({ obra_id: 1, nome: 'Torre AB', pavimentos: [
+    { numero: 2, aptos: [{ nome: '201A', ala: 'A' }, { nome: '202A', ala: 'A' }, { nome: '201B', ala: 'B' }, { nome: '202B', ala: 'B' }] },
+    { numero: 3, aptos: ['301', { nome: '' }] }] })}') id`)
+await espera('…aptos com a ala certa (e texto simples sem ala)', G,
+  `select string_agg(nome || ':' || coalesce(ala, '-'), ',' order by nome) s from locais_completos
+     where torre_id = (select id from locais where nome = 'Torre AB') and tipo = 'apto'`,
+  { check: r => r[0].s === '201A:A,201B:B,202A:A,202B:B,301:-' })
+await espera('ala só em apto', G, `update locais set ala = 'A' where nome = 'Torre AB'`, { erro: 'ala_so_em_apto' })
+
 // =============================================================================
 // C9. Feedback
 // =============================================================================

@@ -36,7 +36,7 @@
   color-scheme: dark;
 }
 :root[data-tema='escuro'] .topo { background: #0b1d3a; }
-:root[data-tema='escuro'] button:not(.link):not(.chip):not(.secundario):not(.rotulo-pav):not(.tema):not(.cel):not(.colab):not(.tarefa):not(.icone):not(.chave):not(.sair):not(.seg):not(.apto):not(.perfil-item):not(.perigo):not(.perigo-cheio) { background: #2f5fa8; }
+:root[data-tema='escuro'] button:not(.link):not(.chip):not(.secundario):not(.rotulo-pav):not(.tema):not(.cel):not(.colab):not(.tarefa):not(.icone):not(.chave):not(.sair):not(.seg):not(.apto):not(.perfil-item):not(.perigo):not(.perigo-cheio):not(.ala-rotulo) { background: #2f5fa8; }
 * { box-sizing: border-box; }
 body { margin: 0; }
 h1, h2, h3 { margin: 0 0 .6rem; }
@@ -393,3 +393,11 @@ button.perfil-item.sel { background: var(--azul-claro); border-color: var(--azul
 .abas-seg { max-width: 560px; margin-bottom: 1rem; }
 .contador { display: inline-block; margin-left: .35rem; background: var(--vermelho); color: #fff; border-radius: 99px; font-size: .72rem; padding: 0 .45rem; line-height: 1.4; }
 select.pendente { border-color: var(--amarelo-borda); background: var(--amarelo); }
+
+/* ---------- Alas ---------- */
+.ala-grupo { display: flex; flex-wrap: wrap; align-items: center; gap: 3px; }
+.ala-grupo.com-ala { border: 1px dashed var(--borda); border-radius: 7px; padding: 2px 4px; }
+.aptos:has(> .ala-grupo.com-ala) { gap: 6px; }
+.ala-rotulo { font-size: .68rem; font-weight: 700; color: var(--azul); background: var(--azul-claro); border-radius: 5px; padding: .15rem .35rem; white-space: nowrap; }
+button.ala-rotulo { min-height: 0; border: 0; cursor: pointer; }
+button.ala-rotulo:disabled { opacity: .5; }
