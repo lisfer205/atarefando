@@ -1,43 +1,50 @@
 import { useEffect, useState } from 'react'
+import { Pencil, X } from 'lucide-react'
 import { supabase, clienteSemSessao, emailDoLogin, msgErro } from '../lib/supabase'
 import { useAuth } from '../lib/auth'
-import { Pencil, X } from 'lucide-react'
 import { BotaoIcone, Chave } from '../components/ui'
 
 export default function Usuarios() {
-  const { usuario: eu } = useAuth()
+  const { usuario: eu, pode } = useAuth()
+  const mudaPerfil = pode('permissoes')
   const [usuarios, setUsuarios] = useState(null)
+  const [perfis, setPerfis] = useState([])
   const [obras, setObras] = useState([])
   const [vinculos, setVinculos] = useState([])
-  const [novo, setNovo] = useState({ nome: '', login: '', pin: '', perfil: 'lider' })
+  const [novo, setNovo] = useState({ nome: '', login: '', pin: '', perfil_id: '' })
   const [editando, setEditando] = useState(null)   // { id, nome, login, pin }
   const [erro, setErro] = useState('')
   const [aviso, setAviso] = useState('')
 
   const carregar = async () => {
-    const [{ data: u }, { data: o }, { data: v }] = await Promise.all([
+    const [{ data: u }, { data: p }, { data: o }, { data: v }] = await Promise.all([
       supabase.from('usuarios').select('*').order('nome'),
+      supabase.from('perfis').select('*').order('tudo', { ascending: false }).order('nome'),
       supabase.from('obras').select('id,nome,sigla').eq('ativa', true).order('nome'),
       supabase.from('usuario_obra').select('*'),
     ])
-    setUsuarios(u ?? []); setObras(o ?? []); setVinculos(v ?? [])
+    setUsuarios(u ?? []); setPerfis(p ?? []); setObras(o ?? []); setVinculos(v ?? [])
+    setNovo(n => n.perfil_id ? n : { ...n, perfil_id: (p ?? []).find(x => x.nome === 'Líder')?.id ?? (p ?? []).find(x => !x.tudo)?.id ?? '' })
   }
   useEffect(() => { carregar() }, [])
+
+  const perfilDe = u => perfis.find(p => p.id === u.perfil_id)
+  const todasAsObras = p => p?.tudo || p?.permissoes.includes('todas_obras')
 
   async function criar(e) {
     e.preventDefault()
     setErro(''); setAviso('')
     const login = novo.login.trim().toLowerCase()
     if (!/^[a-z0-9._-]{3,}$/.test(login)) return setErro('Usuário: só letras minúsculas, números, ponto ou traço (mínimo 3).')
-    if (novo.pin.length < 6) return setErro('O PIN/senha precisa ter pelo menos 6 caracteres.')
-    // cria a conta de acesso sem derrubar a sessão do gestor
+    if (novo.pin.length < 6) return setErro('O PIN precisa ter pelo menos 6 caracteres.')
+    // cria a conta de acesso sem derrubar a sessão de quem está cadastrando
     const { data, error } = await clienteSemSessao().auth.signUp({ email: emailDoLogin(login), password: novo.pin })
     if (error) return setErro(msgErro(error))
     if (!data.user?.id) return setErro('O Supabase não devolveu o usuário. Confira se a confirmação de e-mail está desligada.')
-    const { error: e2 } = await supabase.from('usuarios').insert({ id: data.user.id, nome: novo.nome.trim(), login, perfil: novo.perfil })
+    const { error: e2 } = await supabase.from('usuarios').insert({ id: data.user.id, nome: novo.nome.trim(), login, perfil_id: +novo.perfil_id })
     if (e2) return setErro(msgErro(e2))
     setAviso(`Usuário "${login}" criado. Passe o PIN para ${novo.nome.trim()} pessoalmente.`)
-    setNovo({ nome: '', login: '', pin: '', perfil: 'lider' })
+    setNovo({ ...novo, nome: '', login: '', pin: '' })
     carregar()
   }
 
@@ -50,7 +57,7 @@ export default function Usuarios() {
   }
 
   async function mudar(u, campos) {
-    if (u.id === eu.id && (campos.ativo === false || campos.perfil === 'lider')) return setErro('Você não pode tirar o seu próprio acesso de gestor.')
+    setErro('')
     const { error } = await supabase.from('usuarios').update(campos).eq('id', u.id)
     if (error) return setErro(msgErro(error))
     carregar()
@@ -106,13 +113,14 @@ export default function Usuarios() {
                 <td>{u.nome}</td>
                 <td>{u.login}</td>
                 <td>
-                  <select value={u.perfil} onChange={e => mudar(u, { perfil: e.target.value })}>
-                    <option value="lider">Líder</option>
-                    <option value="gestor">Gestor</option>
-                  </select>
+                  {mudaPerfil && u.id !== eu.id ? (
+                    <select value={u.perfil_id} onChange={e => mudar(u, { perfil_id: +e.target.value })}>
+                      {perfis.map(p => <option key={p.id} value={p.id}>{p.nome}</option>)}
+                    </select>
+                  ) : perfilDe(u)?.nome}
                 </td>
                 <td>
-                  {u.perfil === 'gestor' ? <span className="sutil">todas</span> : (
+                  {todasAsObras(perfilDe(u)) ? <span className="sutil">todas</span> : (
                     <div className="chips">
                       {obras.map(o => {
                         const ligado = vinculos.some(v => v.usuario_id === u.id && v.obra_id === o.id)
@@ -121,7 +129,7 @@ export default function Usuarios() {
                     </div>
                   )}
                 </td>
-                <td><Chave ligado={u.ativo} aoMudar={v => mudar(u, { ativo: v })} rotulo="Ativo" rotuloDesligado="Bloqueado" /></td>
+                <td><Chave ligado={u.ativo} aoMudar={v => mudar(u, { ativo: v })} rotulo="Ativo" rotuloDesligado="Bloqueado" desabilitado={u.id === eu.id} /></td>
                 <td><BotaoIcone icone={Pencil} titulo="Editar nome, usuário e PIN" aoClicar={() => setEditando({ id: u.id, nome: u.nome, login: u.login, pin: '' })} /></td>
               </tr>
             ))}
@@ -134,11 +142,10 @@ export default function Usuarios() {
         <div className="linha">
           <label>Nome<input value={novo.nome} onChange={e => setNovo({ ...novo, nome: e.target.value })} placeholder="Nome do usuário" required /></label>
           <label>Usuário<input value={novo.login} onChange={e => setNovo({ ...novo, login: e.target.value })} placeholder="nome.sobrenome (usado no login)" autoCapitalize="none" required /></label>
-          <label>PIN (6+ dígitos)<input value={novo.pin} onChange={e => setNovo({ ...novo, pin: e.target.value })} inputMode="numeric" required /></label>
+          <label>PIN (6+ dígitos)<input value={novo.pin} onChange={e => setNovo({ ...novo, pin: e.target.value })} inputMode="numeric" placeholder="Ex.: 6 números" required /></label>
           <label>Perfil
-            <select value={novo.perfil} onChange={e => setNovo({ ...novo, perfil: e.target.value })}>
-              <option value="lider">Líder</option>
-              <option value="gestor">Gestor</option>
+            <select value={novo.perfil_id} onChange={e => setNovo({ ...novo, perfil_id: e.target.value })} required>
+              {perfis.filter(p => mudaPerfil || !p.tudo).map(p => <option key={p.id} value={p.id}>{p.nome}</option>)}
             </select>
           </label>
         </div>

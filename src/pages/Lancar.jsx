@@ -84,7 +84,7 @@ function useDadosObra(obraId) {
       const vh = new Map(valores.map(v => [v.funcao_id, Number(v.valor_hora)]))
       const colabs = colaboradores
         .map(c => ({ ...c, funcao: fn.get(c.funcao_id), grupo: fn.get(c.funcao_id)?.grupo_divisao ?? 'oficial', valorHora: vh.get(c.funcao_id) }))
-        .filter(c => c.funcao?.categoria !== 'nao_producao')
+        .filter(c => c.funcao && c.funcao.categoria !== 'nao_producao')   // sem função operacional = pendente
       setBase({ tarefas, locais, colaboradores: colabs })
     }).catch(e => setErro(msgErro(e)))
   }, [obraId])
@@ -116,6 +116,8 @@ function useAgora() {
 // ---------------------------------------------------------------------------
 function EmAndamento({ dados, aoNovo }) {
   useAgora()
+  const { usuario, pode } = useAuth()
+  const mexe = l => l.lancado_por === usuario.id || pode('andamento_outros')
   const [concluindo, setConcluindo] = useState(null)
   if (!dados.abertos.length) {
     return (
@@ -131,7 +133,7 @@ function EmAndamento({ dados, aoNovo }) {
       <p className="tempo">Desde {dia(l.inicio)} às {hora(l.inicio)} · <b>{duracao(l.inicio)}</b></p>
       {concluindo === l.id
         ? <Concluir l={l} dados={dados} fechar={() => setConcluindo(null)} />
-        : (
+        : mexe(l) && (
           <div className="acoes">
             <button onClick={() => setConcluindo(l.id)}>Concluir</button>
             <BotaoCancelar l={l} dados={dados} />
@@ -233,6 +235,7 @@ function BotaoCancelar({ l, dados }) {
 // Recentes
 // ---------------------------------------------------------------------------
 function Recentes({ dados }) {
+  const { usuario, pode } = useAuth()
   const [verCancelados, setVerCancelados] = useState(false)
   const lista = dados.recentes.filter(l => verCancelados || l.status !== 'cancelado')
   return (
@@ -249,7 +252,7 @@ function Recentes({ dados }) {
           {(l.status === 'recusado' || l.status === 'cancelado') && l.justificativa && (
             <p className={l.status === 'recusado' ? 'erro' : 'sutil pequeno'}>Motivo: {l.justificativa}</p>
           )}
-          {l.status === 'concluido' && <div className="acoes"><BotaoCancelar l={l} dados={dados} /></div>}
+          {l.status === 'concluido' && (l.lancado_por === usuario.id || pode('andamento_outros') || pode('aprovar')) && <div className="acoes"><BotaoCancelar l={l} dados={dados} /></div>}
         </div>
       ))}
     </>
@@ -260,8 +263,8 @@ function Recentes({ dados }) {
 // Novo lançamento
 // ---------------------------------------------------------------------------
 function NovoLancamento({ obraId, dados, aoSalvar }) {
-  const { gestor, usuario } = useAuth()
-  const [tipo, setTipo] = useState('tarefa')
+  const { pode, usuario } = useAuth()
+  const [tipo, setTipo] = useState(() => Object.keys(TIPOS).find(t => pode(`lancar_${t}`)) ?? 'tarefa')
   const [colabs, setColabs] = useState([])           // ids, na ordem escolhida
   const [partes, setPartes] = useState(null)         // null = divisão padrão
   const [tarefaId, setTarefaId] = useState(null)
@@ -369,7 +372,8 @@ function NovoLancamento({ obraId, dados, aoSalvar }) {
     aoSalvar(!fim)
   }
 
-  const tiposPermitidos = Object.keys(TIPOS).filter(t => t !== 'premio' || gestor)
+  const tiposPermitidos = Object.keys(TIPOS).filter(t => pode(`lancar_${t}`))
+  const retroativo = pode('lancar_retroativo')
 
   return (
     <form onSubmit={salvar} className="novo">
@@ -385,7 +389,7 @@ function NovoLancamento({ obraId, dados, aoSalvar }) {
           {tipo === 'retrabalho' && 'Refazer um serviço. Pago pelas horas (valor-hora da função), com a causa.'}
           {tipo === 'adicional' && 'Serviço fora da tabela. Pago pelas horas (valor-hora da função), vai para aprovação.'}
           {tipo === 'improdutivo' && 'Horas sem produção (chuva, treinamento…). Não paga, só registra.'}
-          {tipo === 'premio' && 'Valor informado pelo gestor, dividido entre os colaboradores.'}
+          {tipo === 'premio' && 'Valor informado por quem lança, dividido entre os colaboradores.'}
         </p>
       </section>
 
@@ -469,7 +473,7 @@ function NovoLancamento({ obraId, dados, aoSalvar }) {
 
         <div className="chips grandes">
           <button type="button" className={`chip ${quando === 'agora' ? 'ligado' : ''}`} onClick={() => setQuando('agora')}>Começar agora</button>
-          <button type="button" className={`chip ${quando === 'informar' ? 'ligado' : ''}`} onClick={() => setQuando('informar')}>Informar horário</button>
+          {retroativo && <button type="button" className={`chip ${quando === 'informar' ? 'ligado' : ''}`} onClick={() => setQuando('informar')}>Informar horário</button>}
         </div>
         {quando === 'agora'
           ? <p className="pequeno sutil">Começa agora ({hora(new Date().toISOString())}) e fica em andamento até você concluir.</p>
@@ -485,7 +489,7 @@ function NovoLancamento({ obraId, dados, aoSalvar }) {
       </section>
 
       <div className="rodape-lancar">
-        {previa != null && <span className="previa">{tipo === 'tarefa' && fim == null ? 'Reservado: ' : 'Valor: '}<b>{brl(previa)}</b></span>}
+        {previa != null && pode('ver_valores') && <span className="previa">{tipo === 'tarefa' && fim == null ? 'Reservado: ' : 'Valor: '}<b>{brl(previa)}</b></span>}
         {erro && <p className="erro">{erro}</p>}
         <button disabled={salvando} className="grande">
           {salvando ? 'Salvando…' : fim ? 'Lançar (concluído)' : 'Iniciar'}

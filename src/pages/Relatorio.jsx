@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { supabase, msgErro } from '../lib/supabase'
+import { useAuth } from '../lib/auth'
 import { brl, num, baixarCSV } from '../lib/util'
 import { TIPOS, STATUS, todas, competenciaDe, nomeCompetencia, resumoLocais, resumoTarefas } from '../lib/lancamento'
 
@@ -17,6 +18,7 @@ function competencias() {
 }
 
 export default function Relatorio() {
+  const { pode } = useAuth()
   const [obras, setObras] = useState([])
   const [ref, setRef] = useState(competenciaDe())
   const [obra, setObra] = useState('')
@@ -86,6 +88,7 @@ export default function Relatorio() {
   return (
     <>
       <h2>Relatório</h2>
+      {!pode('ver_valores') && <p className="aviso pequeno">Seu perfil não vê valores em R$: as colunas de dinheiro aparecem zeradas.</p>}
       <div className="linha">
         <label>Competência (16 a 15)
           <select value={ref} onChange={e => setRef(e.target.value)}>

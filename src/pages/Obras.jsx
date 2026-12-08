@@ -4,7 +4,8 @@ import { supabase, msgErro } from '../lib/supabase'
 import { useAuth } from '../lib/auth'
 
 export default function Obras() {
-  const { gestor } = useAuth()
+  const { pode } = useAuth()
+  const gestor = pode('cad_obras')
   const [obras, setObras] = useState(null)
   const [nova, setNova] = useState({ nome: '', sigla: '', cidade: '' })
   const [erro, setErro] = useState('')

@@ -1,24 +1,33 @@
 import { useEffect, useMemo, useState } from 'react'
-import { NavLink, Route, Routes, useParams } from 'react-router-dom'
+import { NavLink, Route, Routes, useNavigate, useParams } from 'react-router-dom'
 import { supabase, msgErro } from '../lib/supabase'
 import { useAuth } from '../lib/auth'
 import { brl, lerCSV, paraNumero, NIVEIS } from '../lib/util'
 import { todas } from '../lib/lancamento'
-import { Pencil } from 'lucide-react'
-import { BotaoIcone, EnviarArquivo } from '../components/ui'
+import { EyeOff, Eye, Pencil, Plus, Trash2 } from 'lucide-react'
+import { BotaoIcone, EnviarArquivo, Janela } from '../components/ui'
+import AssistenteTorre from '../components/AssistenteTorre'
+
+const ehFK = e => /foreign key/i.test(e?.message ?? '')
 
 export default function Obra() {
   const { id } = useParams()
+  const { pode } = useAuth()
   const [obra, setObra] = useState(null)
-  useEffect(() => {
-    supabase.from('obras').select('*').eq('id', id).maybeSingle().then(({ data }) => setObra(data ?? false))
-  }, [id])
+  const [editando, setEditando] = useState(false)
+  const carregar = () => supabase.from('obras').select('*').eq('id', id).maybeSingle().then(({ data }) => setObra(data ?? false))
+  useEffect(() => { carregar() }, [id])
 
   if (obra === null) return <p>Carregando…</p>
   if (obra === false) return <p>Obra não encontrada ou sem acesso.</p>
   return (
     <>
-      <h2>{obra.nome} <span className="sutil">{obra.sigla}</span></h2>
+      <div className="titulo-obra">
+        <h2>{obra.nome} <span className="sutil">{obra.sigla}</span>{!obra.ativa && <span className="etiqueta">encerrada</span>}</h2>
+        {obra.cidade && <span className="sutil">{obra.cidade}</span>}
+        {pode('cad_obras') && <BotaoIcone icone={Pencil} titulo="Editar, encerrar ou excluir a obra" aoClicar={() => setEditando(true)} />}
+      </div>
+      {editando && <EditarObra obra={obra} aoFechar={() => setEditando(false)} aoSalvar={() => { setEditando(false); carregar() }} />}
       <nav className="abas">
         <NavLink end to={`/obras/${id}`}>Locais</NavLink>
         <NavLink to={`/obras/${id}/tarefas`}>Tarefas e preços</NavLink>
@@ -33,15 +42,80 @@ export default function Obra() {
   )
 }
 
+// Editar nome/sigla/cidade · encerrar/reabrir · excluir (só sem lançamentos, digitando o nome)
+function EditarObra({ obra, aoFechar, aoSalvar }) {
+  const navegar = useNavigate()
+  const [f, setF] = useState({ nome: obra.nome, sigla: obra.sigla ?? '', cidade: obra.cidade ?? '' })
+  const [excluir, setExcluir] = useState(null)   // texto digitado
+  const [erro, setErro] = useState('')
+
+  async function salvar(e) {
+    e.preventDefault()
+    setErro('')
+    const { error } = await supabase.from('obras').update({
+      nome: f.nome.trim(), sigla: f.sigla.trim().toUpperCase() || null, cidade: f.cidade.trim() || null,
+    }).eq('id', obra.id)
+    if (error) return setErro(/duplicate/i.test(error.message) ? 'Já existe obra com esse nome ou sigla.' : msgErro(error))
+    aoSalvar()
+  }
+  async function encerrar(ativa) {
+    const { error } = await supabase.from('obras').update({ ativa }).eq('id', obra.id)
+    if (error) return setErro(msgErro(error))
+    aoSalvar()
+  }
+  async function apagar() {
+    setErro('')
+    const { error } = await supabase.from('obras').delete().eq('id', obra.id)
+    if (error) return setErro(ehFK(error)
+      ? 'Esta obra já tem lançamentos e não pode ser excluída. Use "Encerrar obra": ela some do Lançar, mas o histórico fica.'
+      : msgErro(error))
+    navegar('/obras')
+  }
+
+  return (
+    <Janela titulo="Editar obra" aoFechar={aoFechar}>
+      <form onSubmit={salvar}>
+        <label>Nome da obra<input value={f.nome} onChange={e => setF({ ...f, nome: e.target.value })} required autoFocus /></label>
+        <div className="linha">
+          <label>Sigla<input value={f.sigla} onChange={e => setF({ ...f, sigla: e.target.value })} maxLength={6} placeholder="Até 6 letras" /></label>
+          <label>Cidade<input value={f.cidade} onChange={e => setF({ ...f, cidade: e.target.value })} placeholder="Ex.: Goiânia" /></label>
+        </div>
+        <button>Salvar</button>
+      </form>
+      <hr />
+      <div className="zona-perigo">
+        <p className="pequeno">{obra.ativa
+          ? 'Encerrar: a obra sai do Lançar e das escolhas, mas os lançamentos e relatórios continuam.'
+          : 'A obra está encerrada. Reabrir volta a permitir lançamentos.'}</p>
+        <button type="button" className="secundario" onClick={() => encerrar(!obra.ativa)}>{obra.ativa ? 'Encerrar obra' : 'Reabrir obra'}</button>
+        {excluir == null ? (
+          <button type="button" className="perigo" onClick={() => setExcluir('')}>Excluir obra…</button>
+        ) : (
+          <>
+            <p className="pequeno">Excluir apaga a obra com torres, áreas, tarefas e preços. Só é possível se ela não tiver nenhum lançamento.
+              Para confirmar, digite <b>{obra.nome}</b>:</p>
+            <input value={excluir} onChange={e => setExcluir(e.target.value)} placeholder={obra.nome} />
+            <button type="button" className="perigo-cheio" disabled={excluir.trim() !== obra.nome} onClick={apagar}>Excluir de vez</button>
+          </>
+        )}
+      </div>
+      {erro && <p className="erro">{erro}</p>}
+    </Janela>
+  )
+}
+
 // ---------------------------------------------------------------------------
 // Locais: torres → pavimentos → aptos, e áreas comuns
 // ---------------------------------------------------------------------------
 function Locais({ obra }) {
-  const { gestor } = useAuth()
+  const { pode } = useAuth()
+  const edita = pode('cad_locais')
   const [locais, setLocais] = useState(null)
   const [erro, setErro] = useState('')
-  const [torre, setTorre] = useState({ nome: 'Torre A', ini: 1, fim: 20, aptos: 4, sufixo: '', pesos: '' })
-  const [area, setArea] = useState('')
+  const [aviso, setAviso] = useState('')
+  const [assistente, setAssistente] = useState(false)
+  const [editandoTorre, setEditandoTorre] = useState(null)   // id
+  const [area, setArea] = useState({ nome: '', torre: '' })
 
   const carregar = () =>
     todas(() => supabase.from('locais').select('*').eq('obra_id', obra.id).order('ordem').order('nome').order('id'))
@@ -51,67 +125,130 @@ function Locais({ obra }) {
   const arvore = useMemo(() => {
     if (!locais) return []
     const filhos = pai => locais.filter(l => l.pai_id === pai)
-    return filhos(null).map(t => ({
+    return filhos(null).filter(t => t.tipo === 'torre').map(t => ({
       ...t,
-      pavimentos: filhos(t.id).sort((a, b) => b.ordem - a.ordem).map(p => ({ ...p, aptos: filhos(p.id) })),
+      pavimentos: filhos(t.id).filter(p => p.tipo === 'pavimento').sort((a, b) => b.ordem - a.ordem).map(p => ({ ...p, aptos: filhos(p.id) })),
     }))
   }, [locais])
 
-  async function gerarTorre(e) {
-    e.preventDefault()
-    setErro('')
-    // "3=0,5; 4=1" → {"3": 0.5}
-    const pesos = {}
-    for (const par of torre.pesos.split(/[;\s]+/).filter(Boolean)) {
-      const [pav, peso] = par.split('=')
-      pesos[pav.trim()] = paraNumero(peso)
-    }
-    const { error } = await supabase.rpc('gerar_torre', {
-      p_obra: obra.id, p_torre: torre.nome.trim(), p_pav_inicial: +torre.ini, p_pav_final: +torre.fim,
-      p_aptos_por_pav: +torre.aptos, p_sufixo: torre.sufixo.trim(), p_pesos: pesos,
-    })
-    if (error) return setErro(msgErro(error))
-    carregar()
+  const descendentes = id => {
+    const ids = [id]
+    for (let i = 0; i < ids.length; i++) for (const l of locais) if (l.pai_id === ids[i]) ids.push(l.id)
+    return ids
   }
 
-  async function criarArea(e) {
-    e.preventDefault()
-    setErro('')
-    const { error } = await supabase.from('locais').insert({ obra_id: obra.id, tipo: 'area_comum', nome: area.trim() })
-    if (error) return setErro(msgErro(error))
-    setArea('')
+  async function executar(promessa, ok) {
+    setErro(''); setAviso('')
+    const { error } = await promessa
+    if (error) { setErro(msgErro(error)); return false }
+    if (ok) setAviso(ok)
     carregar()
+    return true
   }
+
+  async function renomear(l, rotulo) {
+    const v = prompt(`Novo nome ${rotulo}:`, l.nome)
+    if (!v?.trim() || v.trim() === l.nome) return
+    executar(supabase.from('locais').update({ nome: v.trim() }).eq('id', l.id))
+  }
+
+  // Excluir só sem lançamento; com lançamento, oferece desativar (some do Lançar, histórico fica)
+  async function excluir(l, rotulo) {
+    if (!confirm(`Excluir ${rotulo} ${l.nome}${l.tipo !== 'apto' && l.tipo !== 'area_comum' ? ' com tudo o que tem dentro' : ''}?`)) return
+    setErro(''); setAviso('')
+    const { error } = await supabase.from('locais').delete().eq('id', l.id)
+    if (!error) return carregar()
+    if (!ehFK(error)) return setErro(msgErro(error))
+    if (confirm(`${rotulo[0].toUpperCase() + rotulo.slice(1)} ${l.nome} já tem lançamentos e não pode ser excluído.\n\nDesativar? Some do Lançar, mas o histórico fica.`)) {
+      ativar(l, false)
+    }
+  }
+  const ativar = (l, ativo) => executar(supabase.from('locais').update({ ativo }).in('id', descendentes(l.id)),
+    ativo ? `${l.nome} reativado.` : `${l.nome} desativado.`)
 
   async function mudarPeso(p) {
     const v = prompt(`Peso do ${p.nome} (1 = pavimento tipo inteiro; 0,5 = meio pavimento tipo):`, String(p.peso).replace('.', ','))
     if (v == null) return
-    const { error } = await supabase.from('locais').update({ peso: paraNumero(v) }).eq('id', p.id)
-    if (error) return setErro(msgErro(error))
-    carregar()
+    executar(supabase.from('locais').update({ peso: paraNumero(v) }).eq('id', p.id))
+  }
+
+  async function novoApto(p) {
+    const sugestao = p.aptos.length ? String(Number(p.aptos.at(-1).nome.replace(/\D+$/, '')) + 1 || '') + (p.aptos.at(-1).nome.match(/\D+$/)?.[0] ?? '') : ''
+    const v = prompt(`Nome do novo apto no ${p.nome}:`, sugestao)
+    if (!v?.trim()) return
+    executar(supabase.from('locais').insert({ obra_id: obra.id, pai_id: p.id, tipo: 'apto', nome: v.trim(), ordem: p.aptos.length + 1 }))
+  }
+
+  async function novoPavimento(t) {
+    const topo = t.pavimentos.length ? Math.max(...t.pavimentos.map(p => p.ordem)) + 1 : 1
+    const v = prompt('Número do novo pavimento:', String(topo))
+    if (!v?.trim() || !(+v >= 0)) return
+    const nome = prompt('Nome (vazio = só o número; ex.: Cobertura):', '') ?? ''
+    executar(supabase.from('locais').insert({ obra_id: obra.id, pai_id: t.id, tipo: 'pavimento', nome: nome.trim() || `${+v}º Pavimento`, ordem: +v }))
+  }
+
+  async function criarArea(e) {
+    e.preventDefault()
+    const ok = await executar(supabase.from('locais').insert({ obra_id: obra.id, pai_id: area.torre ? +area.torre : null, tipo: 'area_comum', nome: area.nome.trim() }))
+    if (ok) setArea({ ...area, nome: '' })
   }
 
   if (!locais) return <p>Carregando…</p>
   const areas = locais.filter(l => l.tipo === 'area_comum')
+  const nomeTorre = id => arvore.find(t => t.id === id)?.nome
 
   return (
     <>
       {erro && <p className="erro">{erro}</p>}
-      {arvore.filter(t => t.tipo === 'torre').map(t => {
-        const somaPesos = t.pavimentos.reduce((s, p) => s + Number(p.peso), 0)
-        const nAptos = t.pavimentos.reduce((s, p) => s + p.aptos.length, 0)
+      {aviso && <p className="ok">{aviso}</p>}
+      {edita && (
+        <div className="linha">
+          <button type="button" onClick={() => setAssistente(true)}><Plus size={16} /> Nova torre</button>
+        </div>
+      )}
+      {assistente && <AssistenteTorre obraId={obra.id} torres={arvore} aoFechar={() => setAssistente(false)}
+        aoCriar={() => { setAssistente(false); setAviso('Torre criada.'); carregar() }} />}
+
+      {arvore.map(t => {
+        const somaPesos = t.pavimentos.filter(p => p.ativo).reduce((s, p) => s + Number(p.peso), 0)
+        const nAptos = t.pavimentos.reduce((s, p) => s + p.aptos.filter(a => a.ativo).length, 0)
+        const ed = editandoTorre === t.id
         return (
-          <section key={t.id} className="cartao">
-            <h3>{t.nome} <span className="sutil">· {t.pavimentos.length} pavimentos · {nAptos} aptos · {somaPesos.toLocaleString('pt-BR')} pavimentos tipo</span></h3>
+          <section key={t.id} className={`cartao ${t.ativo ? '' : 'inativa'}`}>
+            <div className="lanc-topo">
+              <h3 style={{ margin: 0 }}>{t.nome} <span className="sutil pequeno">· {t.pavimentos.length} pavimentos · {nAptos} aptos · {somaPesos.toLocaleString('pt-BR')} pavimentos tipo</span></h3>
+              {edita && (ed
+                ? <button type="button" className="mini" onClick={() => setEditandoTorre(null)}>Pronto</button>
+                : <BotaoIcone icone={Pencil} titulo="Editar torre" aoClicar={() => setEditandoTorre(t.id)} />)}
+            </div>
+            {ed && (
+              <div className="barra-edicao">
+                <button type="button" className="mini secundario" onClick={() => renomear(t, 'da torre')}>Renomear torre</button>
+                <button type="button" className="mini secundario" onClick={() => novoPavimento(t)}><Plus size={14} /> Pavimento</button>
+                <button type="button" className="mini secundario" onClick={() => ativar(t, !t.ativo)}>{t.ativo ? 'Desativar torre' : 'Reativar torre'}</button>
+                <button type="button" className="mini perigo" onClick={() => excluir(t, 'a torre')}>Excluir torre</button>
+                <p className="pequeno sutil">Toque no andar para mudar o peso, num apto para renomear. Excluir só funciona sem lançamentos; com lançamentos, desative.</p>
+              </div>
+            )}
             <div className="torre">
               {t.pavimentos.map(p => (
-                <div key={p.id} className="pavimento">
-                  <button className="rotulo-pav" onClick={() => gestor && mudarPeso(p)} title={gestor ? 'Mudar peso' : ''}>
+                <div key={p.id} className={`pavimento ${p.ativo ? '' : 'inativa'}`}>
+                  <button className="rotulo-pav" onClick={() => edita && mudarPeso(p)} title={edita ? 'Mudar peso' : ''} disabled={!edita}>
                     {p.nome.replace(' Pavimento', '')}{Number(p.peso) !== 1 && <small> ×{String(p.peso).replace('.', ',')}</small>}
                   </button>
                   <div className="aptos">
-                    {p.aptos.map(a => <span key={a.id} className="apto">{a.nome}</span>)}
+                    {p.aptos.map(a => ed
+                      ? <button type="button" key={a.id} className={`apto ${a.ativo ? '' : 'inativa'}`} onClick={() => menuApto(a)}>{a.nome}</button>
+                      : <span key={a.id} className={`apto ${a.ativo ? '' : 'inativa'}`}>{a.nome}</span>)}
+                    {ed && <BotaoIcone icone={Plus} titulo="Novo apto neste andar" tamanho={15} aoClicar={() => novoApto(p)} />}
                   </div>
+                  {ed && (
+                    <div className="ajustes-pav">
+                      <BotaoIcone icone={Pencil} titulo="Renomear pavimento" tamanho={15} aoClicar={() => renomear(p, 'do pavimento')} />
+                      <BotaoIcone icone={p.ativo ? EyeOff : Eye} titulo={p.ativo ? 'Desativar pavimento' : 'Reativar pavimento'} tamanho={15} aoClicar={() => ativar(p, !p.ativo)} />
+                      <BotaoIcone icone={Trash2} titulo="Excluir pavimento" perigo tamanho={15} aoClicar={() => excluir(p, 'o pavimento')} />
+                    </div>
+                  )}
                 </div>
               ))}
             </div>
@@ -119,44 +256,52 @@ function Locais({ obra }) {
         )
       })}
 
-      {areas.length > 0 && (
-        <section className="cartao">
-          <h3>Áreas comuns</h3>
-          <div className="aptos">{areas.map(a => <span key={a.id} className="apto area">{a.nome}</span>)}</div>
-        </section>
-      )}
-
-      {gestor && (
-        <div className="duas-colunas">
-          <form className="cartao" onSubmit={gerarTorre}>
-            <h3>Gerar torre</h3>
-            <label>Nome<input value={torre.nome} onChange={e => setTorre({ ...torre, nome: e.target.value })} required /></label>
-            <div className="linha">
-              <label>1º pavimento com aptos<input type="number" value={torre.ini} onChange={e => setTorre({ ...torre, ini: e.target.value })} required /></label>
-              <label>Último<input type="number" value={torre.fim} onChange={e => setTorre({ ...torre, fim: e.target.value })} required /></label>
-              <label>Aptos por pavimento<input type="number" min="1" value={torre.aptos} onChange={e => setTorre({ ...torre, aptos: e.target.value })} required /></label>
+      <section className="cartao">
+        <h3>Áreas comuns</h3>
+        {!areas.length && <p className="sutil pequeno">Nenhuma ainda (subsolo, térreo, lazer, fachada…).</p>}
+        <div className="lista-areas">
+          {areas.map(a => (
+            <div key={a.id} className={`area-item ${a.ativo ? '' : 'inativa'}`}>
+              <span className="apto area">{a.nome}</span>
+              {a.pai_id && <small className="sutil">{nomeTorre(a.pai_id)}</small>}
+              {edita && (
+                <>
+                  <BotaoIcone icone={Pencil} titulo="Renomear" tamanho={15} aoClicar={() => renomear(a, 'da área')} />
+                  <BotaoIcone icone={a.ativo ? EyeOff : Eye} titulo={a.ativo ? 'Desativar' : 'Reativar'} tamanho={15} aoClicar={() => ativar(a, !a.ativo)} />
+                  <BotaoIcone icone={Trash2} titulo="Excluir" perigo tamanho={15} aoClicar={() => excluir(a, 'a área')} />
+                </>
+              )}
             </div>
-            <label>Sufixo do apto (ex.: A → 1503A)<input value={torre.sufixo} onChange={e => setTorre({ ...torre, sufixo: e.target.value })} /></label>
-            <label>Pesos diferentes de 1 (ex.: 3=0,5)<input value={torre.pesos} onChange={e => setTorre({ ...torre, pesos: e.target.value })} placeholder="Ex.: 3=0,5 (3º pavimento vale meio)" /></label>
-            <p className="sutil pequeno">Aptos numerados como pavimento × 100 + número (301, 302…). Pavimento meio apto, meio lazer: peso 0,5.</p>
-            <button>Gerar</button>
-          </form>
-          <form className="cartao" onSubmit={criarArea}>
-            <h3>Nova área comum</h3>
-            <label>Nome<input value={area} onChange={e => setArea(e.target.value)} placeholder="Ex.: Subsolo 1" required /></label>
+          ))}
+        </div>
+        {edita && (
+          <form className="linha" onSubmit={criarArea}>
+            <input value={area.nome} onChange={e => setArea({ ...area, nome: e.target.value })} placeholder="Nome da área (ex.: Subsolo 1)" required />
+            <select value={area.torre} onChange={e => setArea({ ...area, torre: e.target.value })}>
+              <option value="">Da obra (sem torre)</option>
+              {arvore.map(t => <option key={t.id} value={t.id}>Da {t.nome}</option>)}
+            </select>
             <button>Adicionar</button>
           </form>
-        </div>
-      )}
+        )}
+      </section>
     </>
   )
+
+  function menuApto(a) {
+    const v = prompt(`Apto ${a.nome}: novo nome.\nDeixe vazio para excluir (ou desativar, se já tiver lançamento).`, a.nome)
+    if (v == null) return
+    if (!v.trim()) return excluir(a, 'o apto')
+    if (v.trim() !== a.nome) executar(supabase.from('locais').update({ nome: v.trim() }).eq('id', a.id))
+  }
 }
 
 // ---------------------------------------------------------------------------
 // Tarefas e preços (importados do CSV gerado por scripts/importar_tabela_servicos.py)
 // ---------------------------------------------------------------------------
 function Tarefas({ obra }) {
-  const { gestor } = useAuth()
+  const { pode } = useAuth()
+  const gestor = pode('cad_precos')
   const [tarefas, setTarefas] = useState(null)
   const [torres, setTorres] = useState([])
   const [filtro, setFiltro] = useState('')
@@ -312,7 +457,8 @@ function Tarefas({ obra }) {
 // Valor por função nesta obra (D6b/D6c): salário de referência → diária e valor-hora sem PIV
 // ---------------------------------------------------------------------------
 function ValorFuncao({ obra }) {
-  const { gestor } = useAuth()
+  const { pode } = useAuth()
+  const gestor = pode('cad_valor_funcao')
   const [funcoes, setFuncoes] = useState([])
   const [valores, setValores] = useState([])
   const [erro, setErro] = useState('')

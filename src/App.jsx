@@ -1,8 +1,9 @@
 import { useState } from 'react'
 import { HashRouter, Routes, Route, Navigate, NavLink } from 'react-router-dom'
-import { Settings } from 'lucide-react'
+import { Bug, Settings } from 'lucide-react'
 import { configurado } from './lib/supabase'
 import Configuracoes from './components/Configuracoes'
+import EnviarFeedback from './components/EnviarFeedback'
 import { BotaoIcone } from './components/ui'
 import { AuthProvider, useAuth } from './lib/auth'
 import Login from './pages/Login'
@@ -10,9 +11,11 @@ import Obras from './pages/Obras'
 import Obra from './pages/Obra'
 import Colaboradores from './pages/Colaboradores'
 import Usuarios from './pages/Usuarios'
+import Permissoes from './pages/Permissoes'
 import Lancar from './pages/Lancar'
 import Aprovacao from './pages/Aprovacao'
 import Relatorio from './pages/Relatorio'
+import Feedbacks from './pages/Feedbacks'
 
 export default function App() {
   if (!configurado) {
@@ -34,9 +37,21 @@ export default function App() {
   )
 }
 
+// Telas do menu e a permissão que mostra cada uma
+const TELAS = [
+  { caminho: '/lancar', nome: 'Lançar', elemento: <Lancar />, ver: p => p('tela_lancar') },
+  { caminho: '/aprovacao', nome: 'Aprovação', elemento: <Aprovacao />, ver: p => p('aprovar') },
+  { caminho: '/relatorio', nome: 'Relatório', elemento: <Relatorio />, ver: p => p('tela_relatorio') },
+  { caminho: '/obras', nome: 'Obras', elemento: <Obras />, ver: p => ['tela_obras', 'cad_obras', 'cad_locais', 'cad_precos', 'cad_valor_funcao'].some(p) },
+  { caminho: '/colaboradores', nome: 'Colaboradores', elemento: <Colaboradores />, ver: p => p('cad_colaboradores') || p('cad_funcoes') },
+  { caminho: '/usuarios', nome: 'Usuários', elemento: <Usuarios />, ver: p => p('usuarios') },
+  { caminho: '/permissoes', nome: 'Permissões', elemento: <Permissoes />, ver: p => p('permissoes') },
+  { caminho: '/feedbacks', nome: 'Feedbacks', elemento: <Feedbacks />, ver: p => p('tela_feedbacks') },
+]
+
 function Portao() {
-  const { sessao, usuario, gestor, sair } = useAuth()
-  const [config, setConfig] = useState(false)
+  const { sessao, usuario, pode, sair } = useAuth()
+  const [janela, setJanela] = useState(null)   // 'config' | 'feedback'
   if (sessao === undefined || (sessao && !usuario)) return <div className="centro">Carregando…</div>
   if (!sessao) return <Login />
   if (usuario.semCadastro || !usuario.ativo) {
@@ -50,34 +65,29 @@ function Portao() {
       </div>
     )
   }
+  const telas = TELAS.filter(t => t.ver(pode))
   return (
     <>
       <header className="topo">
         <span className="marca">A<b>tarefando</b></span>
         <nav>
-          <NavLink to="/lancar">Lançar</NavLink>
-          {gestor && <NavLink to="/aprovacao">Aprovação</NavLink>}
-          {gestor && <NavLink to="/relatorio">Relatório</NavLink>}
-          <NavLink to="/obras">Obras</NavLink>
-          {gestor && <NavLink to="/colaboradores">Colaboradores</NavLink>}
-          {gestor && <NavLink to="/usuarios">Usuários</NavLink>}
+          {telas.map(t => <NavLink key={t.caminho} to={t.caminho}>{t.nome}</NavLink>)}
         </nav>
         <span className="quem">
           <span className="quem-nome">{usuario.nome.split(' ')[0]}</span>
-          <BotaoIcone icone={Settings} titulo="Configurações" aoClicar={() => setConfig(true)} tamanho={20} />
+          <BotaoIcone icone={Bug} titulo="Relatar um problema ou mandar uma ideia" aoClicar={() => setJanela('feedback')} tamanho={20} />
+          <BotaoIcone icone={Settings} titulo="Configurações" aoClicar={() => setJanela('config')} tamanho={20} />
         </span>
       </header>
-      {config && <Configuracoes aoFechar={() => setConfig(false)} />}
+      {janela === 'config' && <Configuracoes aoFechar={() => setJanela(null)} />}
+      {janela === 'feedback' && <EnviarFeedback aoFechar={() => setJanela(null)} />}
       <main>
         <Routes>
-          <Route path="/lancar" element={<Lancar />} />
-          {gestor && <Route path="/aprovacao" element={<Aprovacao />} />}
-          {gestor && <Route path="/relatorio" element={<Relatorio />} />}
-          <Route path="/obras" element={<Obras />} />
-          <Route path="/obras/:id/*" element={<Obra />} />
-          {gestor && <Route path="/colaboradores" element={<Colaboradores />} />}
-          {gestor && <Route path="/usuarios" element={<Usuarios />} />}
-          <Route path="*" element={<Navigate to={gestor ? '/aprovacao' : '/lancar'} replace />} />
+          {telas.map(t => <Route key={t.caminho} path={t.caminho} element={t.elemento} />)}
+          {telas.some(t => t.caminho === '/obras') && <Route path="/obras/:id/*" element={<Obra />} />}
+          <Route path="*" element={telas.length
+            ? <Navigate to={telas[0].caminho} replace />
+            : <div className="cartao">Seu perfil ainda não tem nenhuma tela liberada. Fale com o gestor.</div>} />
         </Routes>
       </main>
     </>
