@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { HashRouter, Routes, Route, Navigate, NavLink } from 'react-router-dom'
 import { Bug, Settings } from 'lucide-react'
 import { configurado } from './lib/supabase'
-import Configuracoes from './components/Configuracoes'
+import Configuracoes, { VERSAO } from './components/Configuracoes'
 import EnviarFeedback from './components/EnviarFeedback'
 import { BotaoIcone } from './components/ui'
 import { AuthProvider, useAuth } from './lib/auth'
@@ -33,6 +33,7 @@ export default function App() {
       <HashRouter>
         <Portao />
       </HashRouter>
+      <span className="versao-app" title={`Versão ${VERSAO}`}>v{VERSAO.split(' ')[0]}</span>
     </AuthProvider>
   )
 }

@@ -401,3 +401,10 @@ select.pendente { border-color: var(--amarelo-borda); background: var(--amarelo)
 .ala-rotulo { font-size: .68rem; font-weight: 700; color: var(--azul); background: var(--azul-claro); border-radius: 5px; padding: .15rem .35rem; white-space: nowrap; }
 button.ala-rotulo { min-height: 0; border: 0; cursor: pointer; }
 button.ala-rotulo:disabled { opacity: .5; }
+
+/* ---------- Versão no canto inferior esquerdo ---------- */
+.versao-app {
+  position: fixed; left: .5rem; bottom: .3rem; z-index: 5;
+  font-size: .7rem; color: var(--sutil); opacity: .75; user-select: none;
+}
+.rodape-lancar { padding-bottom: 1.3rem; }   /* deixa a versão aparecer abaixo do botão */
