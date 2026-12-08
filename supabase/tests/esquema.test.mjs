@@ -441,9 +441,16 @@ await espera('líder manda feedback (tenta já marcar como feito)', L1,
   { check: r => r[0].status === 'novo' && r[0].usuario_id === L1 })
 await espera('outro líder NÃO vê o feedback', L2, `select * from feedbacks`, { check: r => r.length === 0 })
 await espera('líder NÃO responde', L1, `update feedbacks set status = 'feito' returning id`, { check: r => r.length === 0 })
-await espera('gestor responde', G, `update feedbacks set status = 'feito', resposta = 'corrigido', texto = 'alterado' returning respondido_por, texto`,
+await espera('gestor responde', G, `update feedbacks set status = 'feito', resposta = 'corrigido' returning respondido_por, texto`,
   { check: r => r[0].respondido_por === G && r[0].texto === 'botão não funciona' })
 await espera('…quem mandou vê a resposta', L1, `select resposta from feedbacks`, { check: r => r[0].resposta === 'corrigido' })
+await db.exec(`insert into usuario_permissoes values ('${RH}', 'tela_feedbacks', 'dar')`)
+await espera('quem só responde NÃO edita o texto', RH, `update feedbacks set texto = 'mudei' returning texto`, { check: r => r[0].texto === 'botão não funciona' })
+await espera('quem só responde NÃO exclui', RH, `delete from feedbacks returning id`, { check: r => r.length === 0 })
+await espera('quem mandou NÃO exclui', L1, `delete from feedbacks returning id`, { check: r => r.length === 0 })
+await espera('gestor edita tipo e texto', G, `update feedbacks set texto = 'Botão Salvar não funciona', tipo = 'ideia' returning texto, tipo, usuario_id`,
+  { check: r => r[0].texto === 'Botão Salvar não funciona' && r[0].tipo === 'ideia' && r[0].usuario_id === L1 })
+await espera('gestor exclui', G, `delete from feedbacks returning id`, { check: r => r.length === 1 })
 
 console.log(`\n${ok} ok, ${falhas} falha(s)`)
 process.exit(falhas ? 1 : 0)

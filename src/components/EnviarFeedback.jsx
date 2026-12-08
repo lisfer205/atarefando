@@ -104,7 +104,6 @@ export default function EnviarFeedback({ aoFechar }) {
           ) : (
             <EnviarArquivo aceitar="image/*" texto="Toque para tirar foto ou escolher um print" dica="Imagem (JPG ou PNG)" aoEscolher={escolherFoto} />
           )}
-          <p className="pequeno sutil">Vai junto, sem você precisar escrever: a tela em que você está ({local.pathname}), a versão do app e o aparelho.</p>
           {erro && <p className="erro">{erro}</p>}
           <button disabled={enviando} className="grande">{enviando ? 'Enviando…' : 'Enviar'}</button>
         </form>
