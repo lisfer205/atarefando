@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { supabase, msgErro } from '../lib/supabase'
 import { brl, num } from '../lib/util'
+import { Pencil } from 'lucide-react'
 import { TIPOS, todas, dia, hora, resumoLocais, resumoTarefas } from '../lib/lancamento'
+import { NovoLancamento, useDadosObra } from './Lancar'
 
 // Alertas que pedem um olhar antes de aprovar (seção 7 da especificação)
 function alertas(l) {
@@ -9,6 +11,7 @@ function alertas(l) {
   const registrado = new Date(l.concluido_em ?? l.lancado_em)
   if (registrado - new Date(l.termino) > 48 * 36e5) a.push('lançado mais de 48 h depois')
   if (Number(l.horas) > 10) a.push(`${num(Number(l.horas))} h num lançamento só`)
+  if (Number(l.horas_fora) > 0) a.push(`${num(Number(l.horas_fora))} h fora do expediente`)
   if (l.tipo === 'retrabalho') a.push('retrabalho (não orçado)')
   if (l.tipo === 'adicional') a.push('adicional (fora da tabela)')
   return a
@@ -22,6 +25,7 @@ export default function Aprovacao() {
   const [sel, setSel] = useState(new Set())
   const [erro, setErro] = useState('')
   const [ok, setOk] = useState('')
+  const [editando, setEditando] = useState(null)   // id do lançamento aberto no editor
 
   useEffect(() => {
     supabase.from('obras').select('id,nome,sigla').order('nome').then(({ data }) => setObras(data ?? []))
@@ -91,6 +95,18 @@ export default function Aprovacao() {
           </div>
           {lista.map(l => {
             const al = alertas(l)
+            if (editando === l.id) {
+              return (
+                <div key={l.id} className="cartao editar-aprovacao">
+                  <div className="lanc-topo">
+                    <span className={`etiqueta ${l.tipo}`}>{TIPOS[l.tipo]}</span>
+                    <span className="sutil pequeno">Editando #{l.id} · {l.obra_sigla || l.obra_nome} · lançado por {l.lancado_por_nome}</span>
+                  </div>
+                  <EditarLancamento l={l} fechar={() => setEditando(null)}
+                    aoSalvar={() => { setEditando(null); setOk(`Lançamento #${l.id} alterado.`); carregar() }} />
+                </div>
+              )
+            }
             return (
               <div key={l.id} className={`cartao lanc aprovar tipo-${l.tipo} ${sel.has(l.id) ? 'marcado' : ''}`}>
                 <label className="check marcar"><input type="checkbox" checked={sel.has(l.id)} onChange={() => alternar(l.id)} /></label>
@@ -104,7 +120,13 @@ export default function Aprovacao() {
                   {l.itens.length > 0 && <p className="locais">{resumoLocais(l.itens)}</p>}
                   {l.causa && <p className="pequeno">Causa: {l.causa}</p>}
                   {l.itens.length > 0 && l.descricao && <p className="pequeno">{l.descricao}</p>}
-                  <p className="tempo">{dia(l.inicio)} · {hora(l.inicio)}–{hora(l.termino)} · {num(Number(l.horas ?? 0))} h · lançado por {l.lancado_por_nome}</p>
+                  <div className="horario">
+                    <span><small>Início</small>{dia(l.inicio)} {hora(l.inicio)}</span>
+                    <span><small>Término</small>{dia(l.termino)} {hora(l.termino)}</span>
+                    <span><small>Total</small><b>{num(Number(l.horas ?? 0))} h</b>
+                      {Number(l.horas_fora) > 0 && <em className="aviso-fora"> ({num(Number(l.horas_fora))} h fora do expediente)</em>}</span>
+                  </div>
+                  <p className="pequeno sutil">Lançado por {l.lancado_por_nome}</p>
                   <table className="colabs-tab">
                     <tbody>
                       {l.colaboradores.map(c => (
@@ -118,13 +140,30 @@ export default function Aprovacao() {
                     </tbody>
                   </table>
                   {al.length > 0 && <p className="aviso pequeno">⚠ {al.join(' · ')}</p>}
-                  <div className="acoes"><button className="secundario perigo" onClick={() => recusar(l)}>Recusar</button></div>
+                  <div className="acoes">
+                    <button className="secundario" onClick={() => { setOk(''); setEditando(l.id) }}><Pencil size={15} /> Editar</button>
+                    <button className="secundario perigo" onClick={() => recusar(l)}>Recusar</button>
+                  </div>
                 </div>
               </div>
             )
           })}
         </>
       )}
+    </>
+  )
+}
+
+// Editor dentro da Aprovação: o mesmo formulário do Lançar, já preenchido
+function EditarLancamento({ l, fechar, aoSalvar }) {
+  const dados = useDadosObra(l.obra_id)
+  if (!dados.pronto) return <p>Carregando…</p>
+  if (dados.erro) return <p className="erro">{dados.erro}</p>
+  const faltam = l.colaboradores.filter(c => !dados.colaboradores.some(x => x.id === c.id))
+  return (
+    <>
+      {faltam.length > 0 && <p className="aviso pequeno">⚠ {faltam.map(c => c.nome).join(', ')} não está(ão) mais disponível(is) para lançar (inativo ou sem função) e sai(em) se você salvar.</p>}
+      <NovoLancamento obraId={l.obra_id} dados={dados} editar={l} aoSalvar={aoSalvar} aoCancelar={fechar} />
     </>
   )
 }

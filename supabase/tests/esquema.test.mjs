@@ -123,12 +123,17 @@ async function confere(nome, fn) {
 }
 
 // --- Funções de apoio
-await espera('horas 07:00–17:00 descontam o almoço → 9 h', G,
-  `select horas_uteis('2026-11-20 07:00-03', '2026-11-20 17:00-03')::float h`, { check: r => r[0].h === 9 })
+await espera('horas 07:00–17:00 descontam o almoço (12:00–13:12) → 8,8 h', G,
+  `select horas_uteis('2026-11-20 07:00-03', '2026-11-20 17:00-03')::float h`, { check: r => r[0].h === 8.8 })
 await espera('horas 11:30–12:30 → 0,5 h', G,
   `select horas_uteis('2026-11-20 11:30-03', '2026-11-20 12:30-03')::float h`, { check: r => r[0].h === 0.5 })
-await espera('horas de dois dias (07:00 de um dia a 09:00 do outro) → 25 h', G,
-  `select horas_uteis('2026-11-20 07:00-03', '2026-11-21 09:00-03')::float h`, { check: r => r[0].h === 25 })
+await espera('horas de dois dias (07:00 de um dia a 09:00 do outro) → 24,8 h', G,
+  `select horas_uteis('2026-11-20 07:00-03', '2026-11-21 09:00-03')::float h`, { check: r => r[0].h === 24.8 })
+await espera('expediente: segunda 07:00–17:00 → 8,8 h; sexta → 7,8 h; sábado → 0', G,
+  `select horas_expediente('2026-11-16 07:00-03', '2026-11-16 17:00-03')::float seg,
+          horas_expediente('2026-11-20 07:00-03', '2026-11-20 17:00-03')::float sex,
+          horas_expediente('2026-11-21 07:00-03', '2026-11-21 17:00-03')::float sab`,
+  { check: r => r[0].seg === 8.8 && r[0].sex === 7.8 && r[0].sab === 0 })
 await espera('divisão padrão: 2 oficiais + 1 ajudante → 30/40/30', G,
   `select colaborador_id, participacao::float p from divisao_padrao(array[1, 2, 3])`,
   { check: r => r.map(x => x.p).join() === '30,40,30' })
@@ -138,9 +143,10 @@ await espera('divisão padrão: 3 do mesmo grupo → soma 100', G,
 // --- Lançamentos de tarefa
 await espera('líder lança 60% do 4º pav, Davi + Bruno na divisão padrão (60/40) → R$ 327,27', L1,
   tarefa([P4], 60, '2026-11-20 07:00-03', '2026-11-20 17:00-03', [1, 2]))
-await confere('…valor dividido 196,36 / 130,91 e 9 h', async () => {
+await confere('…valor dividido 196,36 / 130,91 e 8,8 h (sexta: 1 h fora do expediente)', async () => {
   const v = await valores(1)
-  return (v.total === 327.27 && v.partes.join() === '196.36,130.91' && v.divisao.join() === '60,40' && v.horas === 9) || v
+  const fora = (await db.query(`select horas_fora::float f from lancamentos where id = 1`)).rows[0].f
+  return (v.total === 327.27 && v.partes.join() === '196.36,130.91' && v.divisao.join() === '60,40' && v.horas === 8.8 && fora === 1) || { v, fora }
 })
 await espera('mesmo item com mais 50% → barrado (só cabem 40%)', L1,
   tarefa([P4], 50, '2026-11-21 07:00-03', '2026-11-21 17:00-03', [3]), { erro: 'já tem 60' })
@@ -451,6 +457,64 @@ await espera('quem mandou NÃO exclui', L1, `delete from feedbacks returning id`
 await espera('gestor edita tipo e texto', G, `update feedbacks set texto = 'Botão Salvar não funciona', tipo = 'ideia' returning texto, tipo, usuario_id`,
   { check: r => r[0].texto === 'Botão Salvar não funciona' && r[0].tipo === 'ideia' && r[0].usuario_id === L1 })
 await espera('gestor exclui', G, `delete from feedbacks returning id`, { check: r => r.length === 1 })
+
+// =============================================================================
+// Expediente, lote e edição na aprovação
+// =============================================================================
+const improd = (ini, fim, colabs = [3]) => ({ obra_id: 1, tipo: 'improdutivo', motivo_improdutivo: 'Chuva', inicio: ini, termino: fim,
+  colaboradores: colabs.map(id => ({ id })) })
+const lote = linhas => `select lancar_lote('${JSON.stringify(linhas)}'::jsonb) ids`
+const antes = async () => (await db.query(`select count(*)::int n from lancamentos`)).rows[0].n
+let nAntes = await antes()
+await espera('lote com uma linha sobreposta → barrado dizendo a linha', L1,
+  lote([improd('2026-11-09 07:00-03', '2026-11-09 10:00-03'), improd('2026-11-09 09:00-03', '2026-11-09 11:00-03')]), { erro: 'Linha 2' })
+await confere('…nada do lote foi gravado', async () => (await antes()) === nAntes || await antes())
+await espera('lote com divisão errada → barrado na linha certa', L1,
+  lote([improd('2026-11-09 07:00-03', '2026-11-09 08:00-03'),
+        { obra_id: 1, tipo: 'tarefa', inicio: '2026-11-09 08:00-03', termino: '2026-11-09 09:00-03',
+          itens: [{ tarefa_id: PEX, local_id: P5, percentual: 10 }], colaboradores: [{ id: 2, participacao: 50 }, { id: 3, participacao: 30 }] }]),
+  { erro: 'Linha 2: A divisão' })
+await espera('lote de 4 linhas (seg, sex, sáb e seg depois das 17:00) → ok', L1,
+  lote([improd('2026-11-09 07:00-03', '2026-11-09 17:00-03'), improd('2026-11-13 07:00-03', '2026-11-13 17:00-03'),
+        improd('2026-11-14 08:00-03', '2026-11-14 12:00-03'), improd('2026-11-09 17:00-03', '2026-11-09 19:00-03')]),
+  { check: r => r[0].ids.length === 4 })
+await espera('…horas e horas fora do expediente', G,
+  `select horas::float h, horas_fora::float f from lancamentos where id > (select max(id) - 4 from lancamentos) order by id`,
+  { check: r => r.map(x => `${x.h}/${x.f}`).join() === '8.8/0,8.8/1,4/4,2/2' })
+await espera('…a visão traz as horas fora', L1,
+  `select horas_fora::float f from lancamentos_detalhe where id = (select max(id) from lancamentos)`, { check: r => r[0].f === 2 })
+
+await espera('lote: tarefa de 50% do 5º pav pelo Caio (seg 07:00–12:00)', L1,
+  lote([{ obra_id: 1, tipo: 'tarefa', inicio: '2026-11-10 07:00-03', termino: '2026-11-10 12:00-03',
+          itens: [{ tarefa_id: PEX, local_id: P5, percentual: 50 }], colaboradores: [{ id: 3 }] }]))
+const ED = await ultimo()
+const edita = p => `select editar_lancamento(${ED}, '${JSON.stringify({ inicio: '2026-11-10 07:00-03', termino: '2026-11-10 17:00-03', ...p })}'::jsonb)`
+await espera('líder NÃO edita na aprovação', L1, edita({ itens: [{ tarefa_id: PEX, local_id: P5, percentual: 70 }], colaboradores: [{ id: 3 }] }),
+  { erro: 'Só quem aprova' })
+await espera('aprovador edita: 70%, entra o Davi (50/50), término 17:00', G,
+  edita({ itens: [{ tarefa_id: PEX, local_id: P5, percentual: 70 }], colaboradores: [{ id: 3, participacao: 50 }, { id: 1, participacao: 50 }] }))
+await confere('…R$ 381,82 dividido 190,91 / 190,91, 8,8 h', async () => {
+  const v = await valores(ED)
+  return (v.total === 381.82 && v.partes.join() === '190.91,190.91' && v.horas === 8.8) || v
+})
+await espera('…o histórico guarda o % antigo', G,
+  `select count(*)::int n from historico where tabela = 'lancamento_itens' and acao = 'update' and antes ->> 'percentual' = '50'`,
+  { check: r => r[0].n >= 1 })
+await espera('outro lançamento pega mais 20% do 5º pav (Davi, ter)', L1,
+  lote([{ obra_id: 1, tipo: 'tarefa', inicio: '2026-11-11 07:00-03', termino: '2026-11-11 09:00-03',
+          itens: [{ tarefa_id: PEX, local_id: P5, percentual: 20 }], colaboradores: [{ id: 1 }] }]))
+await espera('editar para 90% → barrado (o outro tem 20%, só cabem 80%)', G,
+  edita({ itens: [{ tarefa_id: PEX, local_id: P5, percentual: 90 }], colaboradores: [{ id: 3 }] }), { erro: 'já tem 20' })
+await espera('editar sem participação, com Bruno e Caio → divisão padrão', G,
+  edita({ itens: [{ tarefa_id: PEX, local_id: P5, percentual: 70 }], colaboradores: [{ id: 3 }, { id: 2 }] }))
+await confere('…Davi saiu; a divisão é a padrão para Bruno e Caio', async () => {
+  const v = await valores(ED)
+  const padrao = (await db.query(`select participacao::float p from divisao_padrao(array[3, 2]) order by colaborador_id`)).rows.map(r => r.p)
+  return (v.divisao.join() === padrao.join() && v.total === 381.82 && v.partes.length === 2) || { v, padrao }
+})
+await como(G, () => db.query(`update lancamentos set status = 'aprovado' where id = ${ED}`))
+await espera('editar lançamento aprovado → barrado', G,
+  edita({ itens: [{ tarefa_id: PEX, local_id: P5, percentual: 70 }], colaboradores: [{ id: 3 }] }), { erro: 'concluídos' })
 
 console.log(`\n${ok} ok, ${falhas} falha(s)`)
 process.exit(falhas ? 1 : 0)

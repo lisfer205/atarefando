@@ -410,3 +410,44 @@ button.ala-rotulo:disabled { opacity: .5; }
   font-size: .7rem; color: var(--sutil); opacity: .75; user-select: none;
 }
 .rodape-lancar { padding-bottom: 1.3rem; }   /* deixa a versão aparecer abaixo do botão */
+
+/* Horas fora do expediente */
+.aviso-fora { color: var(--laranja, #b45309); font-weight: 600; font-style: normal; }
+
+/* Aprovação: horário do lançamento */
+.horario { display: flex; flex-wrap: wrap; gap: .3rem 1.2rem; margin: .35rem 0; font-size: .9rem; }
+.horario span { display: flex; flex-direction: column; }
+.horario small { font-size: .72rem; color: var(--sutil); text-transform: uppercase; letter-spacing: .03em; }
+.editar-aprovacao { border-color: var(--azul); }
+.editar-aprovacao form.novo .cartao { box-shadow: none; }
+
+/* Lançamento em lote */
+.lote-topo { display: flex; flex-wrap: wrap; gap: .5rem 1rem; align-items: flex-end; margin-bottom: .75rem; }
+.lote-topo label { max-width: 11rem; }
+.lote-topo p { flex: 1; min-width: 14rem; margin: 0; }
+.lote-topo button, .lote .acoes button { display: inline-flex; align-items: center; gap: .35rem; }
+.lote-cab, .lote-campos { display: grid; grid-template-columns: 1.6rem 7.5rem 5.6rem 5.6rem minmax(12rem, 2fr) minmax(8rem, 1fr) 4rem 6.5rem 6.3rem; gap: .35rem; align-items: center; }
+.lote-cab { padding-bottom: .25rem; border-bottom: 1px solid var(--borda); }
+.lote-linha { padding: .45rem 0; border-bottom: 1px solid var(--borda); }
+.lote-linha.com-erro { background: linear-gradient(90deg, rgba(220, 38, 38, .07), transparent 60%); }
+.lote-linha.vazia { opacity: .75; }
+.lote-campos input, .lote-campos select { min-height: 36px; padding: .3rem .45rem; width: 100%; }
+.lote-largo { grid-column: span 2; }
+.lote-n { color: var(--sutil); font-size: .85rem; text-align: center; }
+.lote-valor { text-align: right; font-size: .85rem; white-space: nowrap; }
+.lote-botoes { display: flex; gap: 2px; }
+.lote-botoes .icone.ligado { color: var(--azul); background: var(--azul-claro); }
+.lote-obs { margin: .3rem 0 0 2rem; width: calc(100% - 2rem); }
+.lote-equipe { margin: .35rem 0 0 2rem; }
+.lote-resumo { margin: .25rem 0 0 2rem; }
+.lote-grade { margin: .5rem 0 0 2rem; }
+.lote-erro { color: var(--vermelho, #dc2626); font-weight: 600; }
+@media (max-width: 900px) {
+  .lote-cab { display: none; }
+  .lote-campos { grid-template-columns: 1.6rem minmax(0, 1fr) minmax(0, 1fr); }
+  .lote-n { grid-row: span 6; align-self: start; padding-top: .5rem; }
+  .lote-campos > select:first-of-type, .lote-serv, .lote-loc, .lote-largo, .lote-botoes { grid-column: span 2; }
+  .lote-valor { text-align: left; }
+  .lote-botoes { justify-content: flex-end; }
+  .lote-obs, .lote-equipe, .lote-resumo, .lote-grade { margin-left: 0; width: 100%; }
+}

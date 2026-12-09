@@ -46,19 +46,42 @@ export function divisaoPadrao(colabs) {
   return r
 }
 
-// Horas entre dois instantes, descontando o almoço (12:00–13:00), como o banco calcula
+// Expediente (horário de Brasília, como o banco): seg–qui 07:00–17:00, sex 07:00–16:00,
+// almoço 12:00–13:12 → 8,8 h de seg a qui e 7,8 h na sexta
+export const EXPEDIENTE = 'seg–qui 7:00–17:00, sex 7:00–16:00, almoço 12:00–13:12'
+const ALMOCO = [12 * 60, 13 * 60 + 12]
+const trechosDoDia = d => {
+  const ds = d.getDay()
+  if (ds === 0 || ds === 6) return []
+  return [[7 * 60, 12 * 60], [13 * 60 + 12, (ds === 5 ? 16 : 17) * 60]]
+}
+// soma, dia a dia, o tempo de [a, b] que cai nos trechos (minutos do dia) de cada dia
+function sobreposicao(a, b, trechos) {
+  let ms = 0
+  const d = new Date(a); d.setHours(0, 0, 0, 0)
+  for (; d < b; d.setDate(d.getDate() + 1)) {
+    for (const [m1, m2] of trechos(d)) {
+      const t1 = new Date(d); t1.setMinutes(m1)
+      const t2 = new Date(d); t2.setMinutes(m2)
+      ms += Math.max(0, Math.min(b, t2) - Math.max(a, t1))
+    }
+  }
+  return ms
+}
+const arred = ms => Math.round(ms / 36e5 * 100) / 100
+
+// Horas entre dois instantes, descontando o almoço, como o banco calcula
 export function horasUteis(ini, fim) {
   if (!ini || !fim) return null
   const a = new Date(ini), b = new Date(fim)
   if (!(b > a)) return 0
-  let ms = b - a
-  const d = new Date(a); d.setHours(0, 0, 0, 0)
-  for (; d < b; d.setDate(d.getDate() + 1)) {
-    const al1 = new Date(d); al1.setHours(12)
-    const al2 = new Date(d); al2.setHours(13)
-    ms -= Math.max(0, Math.min(b, al2) - Math.max(a, al1))
-  }
-  return Math.round(ms / 36e5 * 100) / 100
+  return arred((b - a) - sobreposicao(a, b, () => [ALMOCO]))
+}
+// Parte das horas fora do expediente (antes das 7:00, depois das 17:00/16:00, fim de semana)
+export function horasFora(ini, fim) {
+  const h = horasUteis(ini, fim)
+  if (h == null) return null
+  return Math.max(0, Math.round((h - arred(sobreposicao(new Date(ini), new Date(fim), trechosDoDia))) * 100) / 100)
 }
 
 // Date → valor de <input type="datetime-local">
