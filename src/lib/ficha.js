@@ -9,7 +9,7 @@ export function imprimirFicha({ obra, servicos, arvore, linhas = 16 }) {
   const nomeTorre = id => arvore.torres.find(t => t.id === id)?.nome.replace(/^torre\s+/i, '') ?? '?'
   const lista = servicos.filter(s => s.tarefas.length)
     .sort((a, b) => (a.codigo || '').localeCompare(b.codigo || '', 'pt-BR', { numeric: true }) || a.descricao.localeCompare(b.descricao))
-  const vazias = Array.from({ length: linhas }, (_, i) => `<tr><td class="n">${i + 1}</td>${'<td></td>'.repeat(9)}</tr>`).join('')
+  const vazias = Array.from({ length: linhas }, (_, i) => `<tr><td class="n">${i + 1}</td>${'<td></td>'.repeat(10)}</tr>`).join('')
   const codigos = lista.map(s => `<tr><td class="cod">${esc(s.codigo)}</td><td>${esc(s.descricao)}</td><td>${NIVEL[s.nivel]}</td>` +
     `<td>${s.torres ? esc(s.torres.map(nomeTorre).join(', ')) : ''}</td></tr>`).join('')
 
@@ -37,18 +37,19 @@ export function imprimirFicha({ obra, servicos, arvore, linhas = 16 }) {
   @media screen { body { padding: 10mm; } }
 </style></head><body>
   <h1>Ficha de tarefas · ${esc(obra.nome)}</h1>
-  <div class="cab"><div>Dia: ____/____/______</div><div>Líder: </div><div>Torres: ${esc(torres)}</div></div>
+  <div class="cab"><div>Período: ____/____ a ____/____/______</div><div>Líder: </div><div>Torres: ${esc(torres)}</div></div>
   <div class="equipe">${Array.from({ length: 6 }, (_, i) => `<div>Equipe ${i + 1}: nome e matrícula</div>`).join('')}</div>
   <table class="ficha">
-    <thead><tr><th class="n">Nº</th><th style="width:15mm">Início</th><th style="width:15mm">Fim</th><th style="width:12mm">Tipo</th>
+    <thead><tr><th class="n">Nº</th><th style="width:14mm">Dia</th><th style="width:15mm">Início</th><th style="width:15mm">Fim</th><th style="width:12mm">Tipo</th>
       <th style="width:20mm">Código</th><th>Serviço</th><th style="width:14mm">Torre</th><th style="width:40mm">Locais</th>
-      <th style="width:12mm">%</th><th style="width:48mm">Quem não estava / observação</th></tr></thead>
+      <th style="width:12mm">%</th><th style="width:44mm">Quem não estava / observação</th></tr></thead>
     <tbody>${vazias}</tbody>
   </table>
   <p class="legenda">
     <b>Tipo:</b> T = tarefa (pago pela tabela) · R = retrabalho (escreva a causa) · A = adicional fora da tabela (escreva o que foi feito) · I = improdutivo (chuva, treinamento… escreva o motivo).<br>
     <b>Locais:</b> pavimentos "5 a 8" ou "5, 7" · aptos "501 a 504" ou o andar inteiro "5º" · área comum pelo nome ("subsolo").
     <b>%:</b> quanto do serviço foi feito em cada local (100, 75, 60, 50, 40, 25…).
+    <b>Dia:</b> anote em cada linha (dá para usar a mesma ficha a semana toda).
     <b>Horário:</b> seg a qui 7:00–17:00, sex 7:00–16:00, almoço 12:00–13:12; anote o que passar disso.
   </p>
   <div class="quebra"></div>

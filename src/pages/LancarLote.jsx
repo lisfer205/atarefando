@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Copy, LayoutGrid, Plus, Printer, Trash2, Users } from 'lucide-react'
+import { CalendarPlus, Copy, LayoutGrid, Plus, Printer, Trash2, Users } from 'lucide-react'
 import { supabase, msgErro } from '../lib/supabase'
 import { useAuth } from '../lib/auth'
 import { brl, num, NIVEIS } from '../lib/util'
@@ -11,14 +11,28 @@ import GradeLocais from '../components/GradeLocais'
 import { EscolherColaboradores, agruparServicos } from './Lancar'
 
 // Lançamento em lote: passar para o app várias tarefas de um dia (ex.: anotadas na ficha de papel).
-// O dia e a equipe são escolhidos uma vez; cada linha é um lançamento concluído.
+// A equipe é escolhida uma vez; cada linha (com o seu dia) é um lançamento concluído.
+// Dá para passar vários dias no mesmo lote.
 // Tudo é gravado junto (lancar_lote): se uma linha tiver problema, nada entra.
 
 const TIPOS_LOTE = ['tarefa', 'retrabalho', 'adicional', 'improdutivo']
 const NIVEL_CURTO = { apto: 'apto', pavimento: 'pav', torre: 'torre', verba: 'verba' }
-const hoje = () => { const d = new Date(); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 10) }
+const isoDia = d => { const x = new Date(d); x.setMinutes(x.getMinutes() - x.getTimezoneOffset()); return x.toISOString().slice(0, 10) }
+const hoje = () => isoDia(new Date())
+// próximo dia útil (sexta → segunda)
+const proximoDia = dia => {
+  const d = new Date(`${dia || hoje()}T12:00`)
+  do d.setDate(d.getDate() + 1); while (d.getDay() === 0 || d.getDay() === 6)
+  return isoDia(d)
+}
+const nomeDia = dia => { const t = new Date(`${dia}T12:00`).toLocaleDateString('pt-BR', { weekday: 'long', day: '2-digit', month: '2-digit' }); return t[0].toUpperCase() + t.slice(1) }
+// horas do expediente num dia (8,8 seg–qui; 7,8 sex; 0 no fim de semana)
+const expedienteDoDia = dia => {
+  const a = new Date(`${dia}T00:00`), b = new Date(a.getTime() + 864e5)
+  return Math.round((horasUteis(a, b) - horasFora(a, b)) * 100) / 100
+}
 let seq = 0
-const novaLinha = (base = {}) => ({ k: `${Date.now()}-${seq++}`, tipo: 'tarefa', ini: '07:00', fim: '', serv: '', chave: null, loc: '', pct: 100, fora: [], obs: '', ...base })
+const novaLinha = (base = {}) => ({ k: `${Date.now()}-${seq++}`, dia: hoje(), tipo: 'tarefa', ini: '07:00', fim: '', serv: '', chave: null, loc: '', pct: 100, fora: [], obs: '', ...base })
 const rotuloServico = s => `${s.codigo ? s.codigo + ' · ' : ''}${s.descricao} (${NIVEL_CURTO[s.nivel]})`
 const vazia = l => !l.fim && !l.serv && !l.loc && !l.obs
 const instante = (dia, h) => (dia && /^\d{1,2}:\d{2}$/.test(h) ? new Date(`${dia}T${h.padStart(5, '0')}`) : null)
@@ -31,8 +45,12 @@ export default function LancarLote({ obra, dados, aoSalvar }) {
   const { pode, usuario } = useAuth()
   const chaveRascunho = `atarefando-lote-${obra.id}`
   const [r, setR] = useState(() => {
-    try { const x = JSON.parse(localStorage.getItem(chaveRascunho)); if (x?.linhas?.length) return x } catch { /* rascunho inválido */ }
-    return { dia: hoje(), equipe: [], partes: null, linhas: [novaLinha()] }
+    try {
+      const x = JSON.parse(localStorage.getItem(chaveRascunho))
+      // rascunho antigo tinha um dia só, no topo
+      if (x?.linhas?.length) return { equipe: [], partes: null, ...x, linhas: x.linhas.map(l => ({ ...l, dia: l.dia || x.dia || hoje() })) }
+    } catch { /* rascunho inválido */ }
+    return { equipe: [], partes: null, linhas: [novaLinha()] }
   })
   useEffect(() => { localStorage.setItem(chaveRascunho, JSON.stringify(r)) }, [r, chaveRascunho])
   const [gradeAberta, setGradeAberta] = useState(null)   // k da linha
@@ -66,13 +84,15 @@ export default function LancarLote({ obra, dados, aoSalvar }) {
     const servico = l.chave ? porChave.get(l.chave) : null
     const comItem = l.tipo === 'tarefa' || l.tipo === 'retrabalho'
     const loc = comItem && servico ? interpretarLocais(l.loc, servico.nivel, servico.torres, arvore) : { ids: [], erros: [] }
-    const a = instante(r.dia, l.ini), b = instante(r.dia, l.fim)
+    const a = instante(l.dia, l.ini), b = instante(l.dia, l.fim)
     const horas = a && b ? horasUteis(a, b) : null
     const fora = a && b ? horasFora(a, b) : null
     const time = equipe.filter(c => !l.fora.includes(c.id))
     const problemas = []
     if (vazia(l)) return { l, n: i + 1, vazia: true, problemas }
-    if (!a) problemas.push('início inválido')
+    if (!l.dia) problemas.push('falta o dia')
+    else if (l.dia > hoje()) problemas.push('dia no futuro')
+    else if (!a) problemas.push('início inválido')
     if (!b) problemas.push('falta o fim')
     else if (a && b <= a) problemas.push('o fim precisa ser depois do início')
     if (!time.length) problemas.push('ninguém na equipe')
@@ -108,13 +128,21 @@ export default function LancarLote({ obra, dados, aoSalvar }) {
   const totalHoras = cheias.reduce((s, x) => s + (x.horas ?? 0), 0)
   const totalFora = cheias.reduce((s, x) => s + (x.fora ?? 0), 0)
   const totalValor = cheias.reduce((s, x) => s + (x.valor ?? 0), 0)
-  const diaInicio = r.dia ? new Date(`${r.dia}T00:00`) : null
-  const expedienteDia = diaInicio ? horasUteis(diaInicio, new Date(diaInicio.getTime() + 864e5)) - horasFora(diaInicio, new Date(diaInicio.getTime() + 864e5)) : 0
+  // resumo de cada dia (as linhas podem ser de vários dias)
+  const porDia = new Map()
+  for (const x of cheias) {
+    if (!x.l.dia) continue
+    const d = porDia.get(x.l.dia) ?? { horas: 0, fora: 0, linhas: 0 }
+    d.horas += x.horas ?? 0; d.fora += x.fora ?? 0; d.linhas++
+    porDia.set(x.l.dia, d)
+  }
 
   function adicionar(copiar) {
     setR(x => {
       const ult = x.linhas[x.linhas.length - 1]
-      const base = copiar && ult ? { ...ult, k: undefined, ini: ult.fim || ult.ini, fim: '' } : { ini: ult?.fim || '07:00' }
+      const base = copiar === 'dia' ? { dia: proximoDia(ult?.dia), ini: '07:00' }
+        : copiar && ult ? { ...ult, k: undefined, ini: ult.fim || ult.ini, fim: '' }
+        : { dia: ult?.dia || hoje(), ini: ult?.fim || '07:00' }
       delete base.k
       return { ...x, linhas: [...x.linhas, novaLinha(base)] }
     })
@@ -166,13 +194,12 @@ export default function LancarLote({ obra, dados, aoSalvar }) {
     <div className="lote">
       <section className="cartao">
         <div className="lote-topo">
-          <label>Dia<input type="date" value={r.dia} max={hoje()} onChange={e => setR({ ...r, dia: e.target.value })} /></label>
-          <p className="pequeno sutil">Cada linha vira um lançamento concluído desse dia e vai para a Aprovação. O rascunho fica guardado neste aparelho até você gravar.</p>
+          <p className="pequeno sutil">Cada linha vira um lançamento concluído e vai para a Aprovação. Dá para passar vários dias de uma vez: cada linha tem o seu dia. O rascunho fica guardado neste aparelho até você gravar.</p>
           <button type="button" className="secundario" onClick={() => imprimirFicha({ obra, servicos, arvore })}>
             <Printer size={16} /> Ficha de papel
           </button>
         </div>
-        <h3>Equipe do dia</h3>
+        <h3>Equipe</h3>
         <EscolherColaboradores dados={dados} escolhidos={r.equipe} alternar={alternarEquipe} usuarioId={usuario.id} />
         {equipe.length > 1 && (
           <details className="divisao">
@@ -199,16 +226,28 @@ export default function LancarLote({ obra, dados, aoSalvar }) {
       <section className="cartao">
         <h3>Tarefas</h3>
         <div className="lote-cab pequeno sutil" aria-hidden="true">
-          <span>#</span><span>Tipo</span><span>Início</span><span>Fim</span><span>Serviço (código ou nome)</span><span>Locais</span><span>%</span><span>Valor</span><span />
+          <span>#</span><span>Dia</span><span>Tipo</span><span>Início</span><span>Fim</span><span>Serviço (código ou nome)</span><span>Locais</span><span>%</span><span>Valor</span><span />
         </div>
-        {analisadas.map(x => {
+        {analisadas.map((x, i) => {
           const l = x.l
           const comItem = l.tipo === 'tarefa' || l.tipo === 'retrabalho'
           const semAlguem = l.fora.length > 0
+          const novoDia = l.dia && l.dia !== analisadas[i - 1]?.l.dia
+          const resumoDia = novoDia ? porDia.get(l.dia) : null
+          const exp = novoDia ? expedienteDoDia(l.dia) : 0
           return (
-            <div key={l.k} className={`lote-linha ${x.problemas.length ? 'com-erro' : ''} ${x.vazia ? 'vazia' : ''}`}>
+            <div key={l.k}>
+              {novoDia && (
+                <div className="lote-dia">
+                  <b>{nomeDia(l.dia)}</b>
+                  {resumoDia && <span className="sutil"> · {num(resumoDia.horas)} h{exp > 0 ? ` de ${num(exp)} h do expediente` : ' (sem expediente)'}</span>}
+                  {resumoDia?.fora > 0 && <b className="aviso-fora"> · {num(resumoDia.fora)} h fora</b>}
+                </div>
+              )}
+            <div className={`lote-linha ${x.problemas.length ? 'com-erro' : ''} ${x.vazia ? 'vazia' : ''}`}>
               <div className="lote-campos">
                 <span className="lote-n">{x.n}</span>
+                <input type="date" value={l.dia} max={hoje()} onChange={e => mudar(l.k, { dia: e.target.value })} aria-label="Dia" className="lote-data" />
                 <select value={l.tipo} onChange={e => mudar(l.k, { tipo: e.target.value, obs: '' })} aria-label="Tipo">
                   {tipos.map(t => <option key={t} value={t}>{TIPOS[t]}</option>)}
                 </select>
@@ -268,11 +307,16 @@ export default function LancarLote({ obra, dados, aoSalvar }) {
                   mudar={ids => mudar(l.k, { loc: descreverLocais(ids, x.servico.nivel, x.servico.torres, arvore) })} />
               )}
             </div>
+            </div>
           )
         })}
         <div className="acoes">
           <button type="button" className="secundario" onClick={() => adicionar(false)}><Plus size={16} /> Linha</button>
           <button type="button" className="secundario" onClick={() => adicionar(true)}><Copy size={16} /> Repetir a última</button>
+          <button type="button" className="secundario" onClick={() => adicionar('dia')}><CalendarPlus size={16} /> Próximo dia</button>
+          {analisadas.some((x, i) => i > 0 && x.l.dia && analisadas[i - 1].l.dia && x.l.dia < analisadas[i - 1].l.dia) && (
+            <button type="button" className="secundario" onClick={() => setR(y => ({ ...y, linhas: [...y.linhas].sort((a, b) => (a.dia || '').localeCompare(b.dia || '') || a.ini.localeCompare(b.ini)) }))}>Ordenar por dia</button>
+          )}
           <button type="button" className="secundario perigo" onClick={limparTudo}>Limpar</button>
         </div>
         <p className="pequeno sutil">
@@ -283,7 +327,8 @@ export default function LancarLote({ obra, dados, aoSalvar }) {
 
       <div className="rodape-lancar">
         <span className="previa">
-          {cheias.length} linha(s) · {num(totalHoras)} h{expedienteDia > 0 ? ` de ${num(expedienteDia)} h do expediente` : ' (dia sem expediente)'}
+          {cheias.length} linha(s){porDia.size > 1 ? ` em ${porDia.size} dias` : ''} · {num(totalHoras)} h
+          {porDia.size === 1 && (() => { const exp = expedienteDoDia([...porDia.keys()][0]); return exp > 0 ? ` de ${num(exp)} h do expediente` : ' (dia sem expediente)' })()}
           {totalFora > 0 && <b className="aviso-fora"> · {num(totalFora)} h fora</b>}
           {pode('ver_valores') && totalValor > 0 && <> · <b>{brl(totalValor)}</b></>}
         </span>
