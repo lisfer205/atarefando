@@ -175,6 +175,9 @@ function Concluir({ l, dados, fechar }) {
   const [erro, setErro] = useState('')
   const [salvando, setSalvando] = useState(false)
   const tarefa = l.tipo === 'tarefa'
+  // com locais de torres diferentes, mostra o caminho todo (senão "5º Pavimento" aparece duas vezes)
+  const variasTorres = new Set(l.itens.map(i => i.local.split(' · ')[0])).size > 1
+  const rotulo = i => variasTorres ? i.local : i.local.split(' · ').pop()
 
   async function confirmar() {
     setErro('')
@@ -200,7 +203,7 @@ function Concluir({ l, dados, fechar }) {
           <div className="itens-pct">
             {l.itens.map(i => (
               <label key={i.id} className="item-pct">
-                <span>{i.local.split(' · ').pop()}</span>
+                <span>{rotulo(i)}</span>
                 <select value={pcts[i.id]} onChange={e => setPcts({ ...pcts, [i.id]: e.target.value })}>
                   {[...new Set([0, 10, 20, 25, 30, 40, 50, 60, 70, 75, 80, 90, 100, i.percentual])].sort((a, b) => a - b)
                     .filter(p => p <= Math.max(100, i.percentual)).map(p => <option key={p} value={p}>{p}%</option>)}
@@ -267,10 +270,10 @@ function NovoLancamento({ obraId, dados, aoSalvar }) {
   const [tipo, setTipo] = useState(() => Object.keys(TIPOS).find(t => pode(`lancar_${t}`)) ?? 'tarefa')
   const [colabs, setColabs] = useState([])           // ids, na ordem escolhida
   const [partes, setPartes] = useState(null)         // null = divisão padrão
-  const [tarefaId, setTarefaId] = useState(null)
+  const [chaveServico, setChaveServico] = useState(null)
   const [locais, setLocais] = useState(new Set())
   const [pct, setPct] = useState(100)
-  const [execucao, setExecucao] = useState(new Map())
+  const [linhasExecucao, setLinhasExecucao] = useState([])
   const [quando, setQuando] = useState('agora')
   const [inicio, setInicio] = useState(() => { const d = new Date(); d.setHours(7, 0, 0, 0); return paraInput(d) })
   const [termino, setTermino] = useState('')
@@ -283,26 +286,40 @@ function NovoLancamento({ obraId, dados, aoSalvar }) {
 
   const temItem = tipo === 'tarefa' || tipo === 'retrabalho'
   const comDivisao = tipo === 'tarefa' || tipo === 'premio'
-  const tarefa = dados.tarefas.find(t => t.id === tarefaId)
+  const servicos = useMemo(() => agruparServicos(dados.tarefas), [dados.tarefas])
+  const servico = servicos.find(s => s.chave === chaveServico)
   const porId = useMemo(() => new Map(dados.colaboradores.map(c => [c.id, c])), [dados.colaboradores])
   const escolhidos = colabs.map(id => porId.get(id)).filter(Boolean)
   const localPorId = useMemo(() => new Map(dados.locais.map(l => [l.id, l])), [dados.locais])
 
-  // o que já foi feito da tarefa escolhida
+  // a tarefa (preço) que vale em cada local: a da torre do local ou, se não houver, a geral
+  const tarefaDoLocal = useCallback(local => {
+    if (!servico || !local) return null
+    return servico.tarefas.find(t => t.torre_id != null && t.torre_id === local.torre_id)
+      ?? servico.tarefas.find(t => t.torre_id == null) ?? null
+  }, [servico])
+
+  // o que já foi feito do serviço escolhido (em todas as torres)
+  const idsTarefas = servico ? servico.tarefas.map(t => t.id).join(',') : ''
   const carregarExecucao = useCallback(async () => {
-    if (!tarefaId) return setExecucao(new Map())
-    const linhas = await todas(() => supabase.from('execucao_itens').select('local_id,percentual,em_execucao')
-      .eq('obra_id', obraId).eq('tarefa_id', tarefaId).order('local_id'))
-    setExecucao(new Map(linhas.map(l => [l.local_id, l])))
-  }, [obraId, tarefaId])
+    if (!idsTarefas) return setLinhasExecucao([])
+    const linhas = await todas(() => supabase.from('execucao_itens').select('tarefa_id,local_id,percentual,em_execucao')
+      .eq('obra_id', obraId).in('tarefa_id', idsTarefas.split(',').map(Number)).order('tarefa_id').order('local_id'))
+    setLinhasExecucao(linhas)
+  }, [obraId, idsTarefas])
   useEffect(() => { setLocais(new Set()); carregarExecucao().catch(e => setErro(msgErro(e))) }, [carregarExecucao])
+  // Map(local_id → execução da tarefa que vale naquele local)
+  const execucao = useMemo(() => new Map(linhasExecucao
+    .filter(l => tarefaDoLocal(localPorId.get(l.local_id))?.id === l.tarefa_id)
+    .map(l => [l.local_id, l])), [linhasExecucao, tarefaDoLocal, localPorId])
 
   const divisao = comDivisao ? (partes ?? divisaoPadrao(escolhidos)) : {}
   const somaDivisao = escolhidos.reduce((s, c) => s + (Number(divisao[c.id]) || 0), 0)
 
   const disponivel = id => tipo === 'tarefa' ? 100 - (execucao.get(id)?.percentual ?? 0) : 100
   const itens = [...locais].map(id => ({ local: localPorId.get(id), pct: Math.min(Number(pct) || 0, disponivel(id)) }))
-    .filter(i => i.local)
+    .map(i => ({ ...i, tarefa: tarefaDoLocal(i.local) }))
+    .filter(i => i.local && i.tarefa)
   const cortados = itens.filter(i => i.pct < Number(pct))
 
   const ini = quando === 'agora' ? new Date().toISOString() : doInput(inicio)
@@ -311,8 +328,8 @@ function NovoLancamento({ obraId, dados, aoSalvar }) {
 
   // prévia do valor
   let previa = null
-  if (tipo === 'tarefa' && tarefa?.preco_atual != null) {
-    previa = itens.reduce((s, i) => s + Number(tarefa.preco_atual) * Number(i.local.peso) * i.pct / 100, 0)
+  if (tipo === 'tarefa' && servico) {
+    previa = itens.reduce((s, i) => s + Number(i.tarefa.preco_atual) * Number(i.local.peso) * i.pct / 100, 0)
   } else if ((tipo === 'adicional' || tipo === 'retrabalho') && horas != null) {
     previa = escolhidos.reduce((s, c) => s + (c.valorHora ?? 0) * horas, 0)
   } else if (tipo === 'premio') {
@@ -341,7 +358,7 @@ function NovoLancamento({ obraId, dados, aoSalvar }) {
     e.preventDefault()
     setErro('')
     if (!escolhidos.length) return setErro('Escolha quem fez.')
-    if (temItem && !tarefa) return setErro('Escolha o serviço.')
+    if (temItem && !servico) return setErro('Escolha o serviço.')
     if (temItem && !itens.length) return setErro('Escolha pelo menos um local na grade.')
     if (tipo === 'tarefa' && itens.some(i => i.pct <= 0)) return setErro('Há local escolhido sem % disponível.')
     if (comDivisao && Math.abs(somaDivisao - 100) > 0.001) return setErro(`A divisão precisa somar 100% (hoje ${num(somaDivisao)}%).`)
@@ -358,7 +375,7 @@ function NovoLancamento({ obraId, dados, aoSalvar }) {
       tipo, obra_id: obraId, inicio: quando === 'agora' ? new Date().toISOString() : ini, termino: fim,
       descricao: descricao.trim() || null, causa: causa.trim() || null, motivo_improdutivo: motivo || null,
       valor_total: tipo === 'premio' ? previa : null,
-      itens: temItem ? itens.map(i => ({ tarefa_id: tarefa.id, local_id: i.local.id, percentual: tipo === 'tarefa' ? i.pct : null })) : [],
+      itens: temItem ? itens.map(i => ({ tarefa_id: i.tarefa.id, local_id: i.local.id, percentual: tipo === 'tarefa' ? i.pct : null })) : [],
       colaboradores: escolhidos.map(c => ({ id: c.id, participacao: comDivisao ? Number(divisao[c.id]) : null })),
     }
     setSalvando(true)
@@ -420,28 +437,28 @@ function NovoLancamento({ obraId, dados, aoSalvar }) {
       {temItem && (
         <section className="cartao">
           <h3>3. Serviço</h3>
-          <EscolherTarefa tarefas={dados.tarefas} tarefaId={tarefaId} escolher={setTarefaId} />
+          <EscolherTarefa servicos={servicos} locais={dados.locais} chave={chaveServico} escolher={setChaveServico} />
         </section>
       )}
 
-      {temItem && tarefa && (
+      {temItem && servico && (
         <section className="cartao">
-          <h3>4. Onde <span className="sutil pequeno">({NIVEIS[tarefa.nivel]}{tarefa.nivel === 'apto' ? ': toque no pavimento para pegar a linha inteira' : ''})</span></h3>
-          <GradeLocais locais={dados.locais} nivel={tarefa.nivel} torreId={tarefa.torre_id} execucao={execucao}
+          <h3>4. Onde <span className="sutil pequeno">({NIVEIS[servico.nivel]}{servico.nivel === 'apto' ? ': toque no pavimento para pegar a linha inteira' : ''})</span></h3>
+          <GradeLocais locais={dados.locais} nivel={servico.nivel} torres={servico.torres} execucao={execucao}
             selecionados={locais} alternar={alternarLocais} travar={tipo === 'tarefa'} />
           {tipo === 'tarefa' && (
             <>
               <div className="linha pct">
                 <span className="pequeno">Quanto vai fazer em cada local:</span>
                 <div className="chips">
-                  {[100, 75, 50, 25].map(p => (
+                  {[100, 75, 60, 50, 40, 25].map(p => (
                     <button type="button" key={p} className={`chip ${Number(pct) === p ? 'ligado' : ''}`} onClick={() => setPct(p)}>{p}%</button>
                   ))}
                   <input type="number" min="1" max="100" inputMode="numeric" value={pct} onChange={e => setPct(e.target.value)} className="pct-livre" />
                 </div>
               </div>
               {cortados.length > 0 && (
-                <p className="pequeno aviso">Só cabe menos em: {cortados.map(i => `${i.local.nome} (${i.pct}%)`).join(', ')}</p>
+                <p className="pequeno aviso">Só cabe menos em: {cortados.map(i => `${i.local.caminho || i.local.nome} (${i.pct}%)`).join(', ')}</p>
               )}
             </>
           )}
@@ -543,26 +560,54 @@ function EscolherColaboradores({ dados, escolhidos, alternar, usuarioId }) {
   )
 }
 
-function EscolherTarefa({ tarefas, tarefaId, escolher }) {
+// Junta as tarefas com a mesma descrição, código e nível (ex.: a mesma linha nas abas
+// SERVIÇOS TAB e SERVIÇOS TC). Cada torre continua com a sua tarefa e o seu preço.
+function agruparServicos(tarefas) {
+  const grupos = new Map()
+  for (const t of tarefas) {
+    const k = [t.nivel, t.codigo ?? '', t.descricao].join('|')
+    if (!grupos.has(k)) grupos.set(k, { chave: k, descricao: t.descricao, codigo: t.codigo, disciplina: t.disciplina, nivel: t.nivel, tarefas: [] })
+    if (t.preco_atual != null) grupos.get(k).tarefas.push(t)
+  }
+  return [...grupos.values()].map(g => ({
+    ...g,
+    // torres em que o serviço vale (null = todas, quando há uma tarefa sem torre)
+    torres: !g.tarefas.length || g.tarefas.some(t => t.torre_id == null) ? null : g.tarefas.map(t => t.torre_id),
+  }))
+}
+
+function precoServico(s, nomeTorre) {
+  if (!s.tarefas.length) return 'sem preço'
+  const precos = new Set(s.tarefas.map(t => Number(t.preco_atual)))
+  if (precos.size === 1) {
+    const so = s.torres && s.torres.length === 1 ? ` (só ${nomeTorre(s.torres[0])})` : ''
+    return brl([...precos][0]) + so
+  }
+  return s.tarefas.map(t => `${t.torre_id ? nomeTorre(t.torre_id) : 'demais'} ${brl(Number(t.preco_atual))}`).join(' · ')
+}
+
+function EscolherTarefa({ servicos, locais, chave, escolher }) {
   const [busca, setBusca] = useState('')
   const [disc, setDisc] = useState('')
-  const disciplinas = useMemo(() => [...new Set(tarefas.map(t => t.disciplina))].sort(), [tarefas])
-  const escolhida = tarefas.find(t => t.id === tarefaId)
+  const disciplinas = useMemo(() => [...new Set(servicos.map(t => t.disciplina))].sort(), [servicos])
+  const nomes = useMemo(() => new Map(locais.filter(l => l.tipo === 'torre').map(l => [l.id, l.nome])), [locais])
+  const nomeTorre = id => nomes.get(id) ?? 'torre inativa'
+  const escolhida = servicos.find(t => t.chave === chave)
   if (escolhida) {
     return (
       <div className="tarefa-escolhida">
         <div>
           <b>{escolhida.descricao}</b>
-          <p className="pequeno sutil">{escolhida.codigo} · {escolhida.disciplina} · por {NIVEIS[escolhida.nivel].toLowerCase()} · {escolhida.preco_atual != null ? brl(Number(escolhida.preco_atual)) : 'sem preço'}</p>
+          <p className="pequeno sutil">{escolhida.codigo} · {escolhida.disciplina} · por {NIVEIS[escolhida.nivel].toLowerCase()} · {precoServico(escolhida, nomeTorre)}</p>
         </div>
         <button type="button" className="secundario" onClick={() => escolher(null)}>Trocar</button>
       </div>
     )
   }
   const termo = busca.trim().toLowerCase()
-  const lista = tarefas.filter(t => (!disc || t.disciplina === disc) &&
+  const lista = servicos.filter(t => (!disc || t.disciplina === disc) &&
     (!termo || t.descricao.toLowerCase().includes(termo) || (t.codigo || '').toLowerCase().startsWith(termo)))
-  if (!tarefas.length) return <p className="sutil">Esta obra ainda não tem tabela de preços. Peça ao gestor para importar.</p>
+  if (!servicos.length) return <p className="sutil">Esta obra ainda não tem tabela de preços. Peça ao gestor para importar.</p>
   return (
     <>
       {disciplinas.length > 1 && (
@@ -574,9 +619,9 @@ function EscolherTarefa({ tarefas, tarefaId, escolher }) {
       <input type="search" placeholder="Buscar por código ou descrição" value={busca} onChange={e => setBusca(e.target.value)} className="busca-larga" />
       <div className="lista-tarefas">
         {lista.slice(0, 60).map(t => (
-          <button type="button" key={t.id} className="tarefa" onClick={() => escolher(t.id)} disabled={t.preco_atual == null}>
+          <button type="button" key={t.chave} className="tarefa" onClick={() => escolher(t.chave)} disabled={!t.tarefas.length}>
             <span>{t.descricao}</span>
-            <small>{t.codigo} · {t.disciplina} · por {NIVEIS[t.nivel].toLowerCase()} · {t.preco_atual != null ? brl(Number(t.preco_atual)) : 'sem preço'}</small>
+            <small>{t.codigo} · {t.disciplina} · por {NIVEIS[t.nivel].toLowerCase()} · {precoServico(t, nomeTorre)}</small>
           </button>
         ))}
         {lista.length > 60 && <p className="pequeno sutil">Mais {lista.length - 60}… refine a busca.</p>}

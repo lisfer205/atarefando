@@ -1,11 +1,14 @@
-import { useMemo, useState } from 'react'
+import { useMemo } from 'react'
 import { agruparPorAla } from '../lib/alas'
 
 // Grade para escolher os locais de uma tarefa, colorida pelo que já foi executado.
 //   nivel: apto | pavimento | torre | verba
+//   torres: ids das torres em que o serviço vale (null = todas)
 //   execucao: Map(local_id → { percentual, em_execucao })
 //   travar: true para tarefa (item 100% não pode ser escolhido); false para retrabalho
-export default function GradeLocais({ locais, nivel, torreId, execucao, selecionados, alternar, travar }) {
+// Por apto ou pavimento, cada torre aparece no seu bloco, uma embaixo da outra.
+export default function GradeLocais({ locais, nivel, torres: torresServico, execucao, selecionados, alternar, travar }) {
+  const chaveTorres = torresServico ? [...torresServico].sort().join(',') : ''
   const arvore = useMemo(() => {
     const filhos = new Map()
     for (const l of locais) {
@@ -14,8 +17,9 @@ export default function GradeLocais({ locais, nivel, torreId, execucao, selecion
       filhos.get(k).push(l)
     }
     const de = id => (filhos.get(id) ?? []).slice()
+    const vale = chaveTorres ? new Set(chaveTorres.split(',').map(Number)) : null
     const torres = de(0).filter(l => l.tipo === 'torre').sort((a, b) => a.ordem - b.ordem || a.nome.localeCompare(b.nome))
-      .filter(t => !torreId || t.id === torreId)
+      .filter(t => !vale || vale.has(t.id))
       .map(t => ({
         ...t,
         pavimentos: de(t.id).filter(p => p.tipo === 'pavimento').sort((a, b) => b.ordem - a.ordem)
@@ -23,10 +27,7 @@ export default function GradeLocais({ locais, nivel, torreId, execucao, selecion
       }))
     const areas = locais.filter(l => l.tipo === 'area_comum').sort((a, b) => a.nome.localeCompare(b.nome))
     return { torres, areas }
-  }, [locais, torreId])
-
-  const [torreAberta, setTorreAberta] = useState(null)
-  const torre = arvore.torres.find(t => t.id === torreAberta) ?? arvore.torres[0]
+  }, [locais, chaveTorres])
 
   const info = id => execucao.get(id) ?? { percentual: 0, em_execucao: false }
   const livre = id => !travar || info(id).percentual < 100
@@ -47,62 +48,64 @@ export default function GradeLocais({ locais, nivel, torreId, execucao, selecion
     )
   }
 
-  const escolhaTorre = arvore.torres.length > 1 && (
-    <div className="chips" style={{ marginBottom: '.5rem' }}>
-      {arvore.torres.map(t => (
-        <button type="button" key={t.id} className={`chip ${t.id === torre?.id ? 'ligado' : ''}`} onClick={() => setTorreAberta(t.id)}>{t.nome}</button>
-      ))}
+  const varias = arvore.torres.length > 1
+  const blocoTorre = (t, conteudo) => (
+    <div key={t.id} className={varias ? 'bloco-torre' : undefined}>
+      {varias && <h4 className="titulo-torre">{t.nome}</h4>}
+      {conteudo}
     </div>
   )
 
   if (nivel === 'apto') {
-    if (!torre) return <p className="sutil">Esta obra ainda não tem torres cadastradas.</p>
+    if (!arvore.torres.length) return <p className="sutil">Esta obra ainda não tem torres cadastradas.</p>
     return (
       <>
-        {escolhaTorre}
-        <div className="torre">
-          {torre.pavimentos.map(p => {
-            const disp = p.aptos.filter(a => livre(a.id)).map(a => a.id)
-            const todos = disp.length > 0 && disp.every(id => selecionados.has(id))
-            return (
-              <div key={p.id} className="pavimento">
-                <button type="button" className="rotulo-pav" disabled={!disp.length}
-                  onClick={() => alternar(disp, !todos)} title="Escolher o pavimento inteiro">
-                  {p.nome.replace(' Pavimento', '')}
-                </button>
-                <div className="aptos">
-                  {agruparPorAla(p.aptos).map(g => {
-                    if (!g.ala) return g.aptos.map(a => celula(a))
-                    const dispAla = g.aptos.filter(a => livre(a.id)).map(a => a.id)
-                    const todaAla = dispAla.length > 0 && dispAla.every(id => selecionados.has(id))
-                    return (
-                      <div key={g.ala} className="ala-grupo com-ala">
-                        <button type="button" className="ala-rotulo" disabled={!dispAla.length}
-                          onClick={() => alternar(dispAla, !todaAla)} title={`Escolher a ala ${g.ala} inteira deste andar`}>Ala {g.ala}</button>
-                        {g.aptos.map(a => celula(a))}
-                      </div>
-                    )
-                  })}
+        {arvore.torres.map(torre => blocoTorre(torre, (
+          <div className="torre">
+            {torre.pavimentos.map(p => {
+              const disp = p.aptos.filter(a => livre(a.id)).map(a => a.id)
+              const todos = disp.length > 0 && disp.every(id => selecionados.has(id))
+              return (
+                <div key={p.id} className="pavimento">
+                  <button type="button" className="rotulo-pav" disabled={!disp.length}
+                    onClick={() => alternar(disp, !todos)} title="Escolher o pavimento inteiro">
+                    {p.nome.replace(' Pavimento', '')}
+                  </button>
+                  <div className="aptos">
+                    {agruparPorAla(p.aptos).map(g => {
+                      if (!g.ala) return g.aptos.map(a => celula(a))
+                      const dispAla = g.aptos.filter(a => livre(a.id)).map(a => a.id)
+                      const todaAla = dispAla.length > 0 && dispAla.every(id => selecionados.has(id))
+                      return (
+                        <div key={g.ala} className="ala-grupo com-ala">
+                          <button type="button" className="ala-rotulo" disabled={!dispAla.length}
+                            onClick={() => alternar(dispAla, !todaAla)} title={`Escolher a ala ${g.ala} inteira deste andar`}>Ala {g.ala}</button>
+                          {g.aptos.map(a => celula(a))}
+                        </div>
+                      )
+                    })}
+                  </div>
                 </div>
-              </div>
-            )
-          })}
-        </div>
+              )
+            })}
+          </div>
+        )))}
         <Legenda />
       </>
     )
   }
 
   if (nivel === 'pavimento') {
-    if (!torre) return <p className="sutil">Esta obra ainda não tem torres cadastradas.</p>
+    if (!arvore.torres.length) return <p className="sutil">Esta obra ainda não tem torres cadastradas.</p>
     return (
       <>
-        {escolhaTorre}
-        <div className="aptos">
-          {torre.pavimentos.map(p => (
-            celula(p, p.nome.replace(' Pavimento', ' pav') + (Number(p.peso) !== 1 ? ` ×${String(p.peso).replace('.', ',')}` : ''))
-          ))}
-        </div>
+        {arvore.torres.map(torre => blocoTorre(torre, (
+          <div className="aptos">
+            {torre.pavimentos.map(p => (
+              celula(p, p.nome.replace(' Pavimento', ' pav') + (Number(p.peso) !== 1 ? ` ×${String(p.peso).replace('.', ',')}` : ''))
+            ))}
+          </div>
+        )))}
         <Legenda />
       </>
     )

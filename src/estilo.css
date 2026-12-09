@@ -121,6 +121,8 @@ td select { min-height: 32px; padding: .2rem .4rem; }
 .pavimento { display: flex; gap: .5rem; align-items: center; }
 .rotulo-pav { width: 58px; min-height: 0; padding: .2rem; background: var(--azul-claro); color: var(--azul); font-size: .8rem; flex-shrink: 0; }
 .aptos { display: flex; flex-wrap: wrap; gap: 3px; }
+.bloco-torre { border: 1px solid var(--borda); border-radius: 8px; padding: .5rem; margin-bottom: .6rem; }
+.titulo-torre { margin: 0 0 .4rem; font-size: .9rem; color: var(--azul); }
 .apto { font-size: .75rem; padding: .25rem .45rem; background: var(--cartao); border: 1px solid var(--borda); border-radius: 5px; min-width: 44px; text-align: center; }
 .apto.area { background: var(--area-fundo); }
 
