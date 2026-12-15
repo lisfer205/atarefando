@@ -314,6 +314,7 @@ function Tarefas({ obra }) {
   const [erro, setErro] = useState('')
   const [aviso, setAviso] = useState('')
   const [previa, setPrevia] = useState(null)
+  const [janela, setJanela] = useState(null)   // 'nova' | tarefa
 
   const carregar = () => {
     supabase.from('tarefas_com_preco').select('*').eq('obra_id', obra.id).order('disciplina').order('descricao')
@@ -376,30 +377,18 @@ function Tarefas({ obra }) {
     carregar()
   }
 
-  async function mudarPreco(t) {
-    const v = prompt(`Novo preço de "${t.descricao}" por ${NIVEIS[t.nivel].toLowerCase()} (vale a partir de hoje):`, String(t.preco_atual ?? '').replace('.', ','))
-    if (v == null) return
-    const { error } = await supabase.from('precos').upsert(
-      { tarefa_id: t.id, valor: paraNumero(v), vigente_desde: new Date().toISOString().slice(0, 10) },
-      { onConflict: 'tarefa_id,vigente_desde' })
-    if (error) return setErro(msgErro(error))
-    carregar()
-  }
-
-  async function mudarNivel(t, nivel) {
-    const { error } = await supabase.from('tarefas_obra').update({ nivel }).eq('id', t.id)
-    if (error) return setErro(msgErro(error))
-    carregar()
-  }
-
   if (!tarefas) return <p>Carregando…</p>
   const f = filtro.toLowerCase()
   const visiveis = tarefas.filter(t => !f || `${t.codigo} ${t.descricao} ${t.disciplina}`.toLowerCase().includes(f))
+  const disciplinas = [...new Set(tarefas.map(t => t.disciplina).filter(Boolean))].sort()
+  const fecharJanela = msg => { setJanela(null); if (msg) { setErro(''); setAviso(msg) } carregar() }
 
   return (
     <>
       {erro && <p className="erro">{erro}</p>}
       {aviso && <p className="ok">{aviso}</p>}
+      {janela && <JanelaTarefa obra={obra} tarefa={janela === 'nova' ? null : janela} torres={torres} disciplinas={disciplinas}
+        aoFechar={() => setJanela(null)} aoSalvar={fecharJanela} />}
       {gestor && !previa && (
         <div className="cartao">
           <h3>Importar tabela de preços</h3>
@@ -431,31 +420,163 @@ function Tarefas({ obra }) {
       <div className="linha">
         <input className="busca" placeholder="Buscar por código ou descrição" value={filtro} onChange={e => setFiltro(e.target.value)} />
         <span className="sutil">{visiveis.length} de {tarefas.length}</span>
+        {gestor && !previa && <button type="button" onClick={() => setJanela('nova')}><Plus size={16} /> Nova tarefa</button>}
       </div>
       <div className="tabela-rolavel">
         <table>
-          <thead><tr><th>Código</th><th>Tarefa</th><th>Disc.</th><th>Lançada por</th><th>Torre</th><th className="num">Preço</th></tr></thead>
+          <thead><tr><th>Código</th><th>Tarefa</th><th>Disc.</th><th>Lançada por</th><th>Torre</th><th className="num">Preço</th>{gestor && <th />}</tr></thead>
           <tbody>
             {visiveis.map(t => (
               <tr key={t.id} className={t.ativa ? '' : 'inativa'}>
                 <td>{t.codigo}</td>
-                <td>{t.descricao}</td>
+                <td>{t.descricao}{!t.ativa && <span className="etiqueta">desativada</span>}</td>
                 <td>{t.disciplina}</td>
-                <td>
-                  {gestor
-                    ? <select value={t.nivel} onChange={e => mudarNivel(t, e.target.value)}>
-                        {Object.entries(NIVEIS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
-                      </select>
-                    : NIVEIS[t.nivel]}
-                </td>
+                <td>{NIVEIS[t.nivel]}</td>
                 <td>{nomeTorre(t.torre_id)}</td>
-                <td className="num"><span className="valor-editavel">{brl(t.preco_atual)}{gestor && <BotaoIcone icone={Pencil} titulo="Mudar preço" tamanho={15} aoClicar={() => mudarPreco(t)} />}</span></td>
+                <td className="num">{t.preco_atual == null ? <span className="sutil">sem preço</span> : brl(t.preco_atual)}</td>
+                {gestor && <td><BotaoIcone icone={Pencil} titulo="Editar ou excluir a tarefa" tamanho={15} aoClicar={() => setJanela(t)} /></td>}
               </tr>
             ))}
           </tbody>
         </table>
       </div>
     </>
+  )
+}
+
+// Nova tarefa / editar tarefa (com preço). Tarefa já lançada: nível e torre travados e, em vez de excluir, desativa.
+function JanelaTarefa({ obra, tarefa, torres, disciplinas, aoFechar, aoSalvar }) {
+  const hoje = new Date().toLocaleDateString('sv-SE')   // aaaa-mm-dd no fuso local
+  const [f, setF] = useState({
+    codigo: tarefa?.codigo ?? '', descricao: tarefa?.descricao ?? '', disciplina: tarefa?.disciplina ?? '',
+    nivel: tarefa?.nivel ?? 'apto', torre: tarefa?.torre_id ? String(tarefa.torre_id) : '',
+    preco: tarefa?.preco_atual != null ? String(tarefa.preco_atual).replace('.', ',') : '', desde: hoje,
+  })
+  const [usada, setUsada] = useState(null)       // null = verificando (só na edição)
+  const [historico, setHistorico] = useState([])
+  const [erro, setErro] = useState('')
+  const [salvando, setSalvando] = useState(false)
+  const mudar = campo => e => setF({ ...f, [campo]: e.target.value })
+
+  useEffect(() => {
+    if (!tarefa) return
+    supabase.from('lancamento_itens').select('id', { count: 'exact', head: true }).eq('tarefa_id', tarefa.id)
+      .then(({ count, error }) => setUsada(error ? true : count > 0))   // na dúvida, trava
+    supabase.from('precos').select('valor,vigente_desde').eq('tarefa_id', tarefa.id).order('vigente_desde', { ascending: false })
+      .then(({ data }) => setHistorico(data ?? []))
+  }, [tarefa?.id])
+
+  const valor = paraNumero(f.preco)
+  const precoMudou = !tarefa || valor !== (tarefa.preco_atual == null ? null : Number(tarefa.preco_atual))
+  const travado = !!tarefa && usada !== false
+  const msgDuplicada = e => /duplicate|unique/i.test(e?.message ?? '')
+    ? 'Já existe nesta obra uma tarefa com essa descrição, esse nível e essa torre.' : msgErro(e)
+
+  async function salvar(e) {
+    e.preventDefault()
+    setErro('')
+    if (valor == null || valor < 0) return setErro('Informe o preço (ex.: 125,50).')
+    if (precoMudou && !f.desde) return setErro('Informe a partir de quando o preço vale.')
+    const campos = {
+      codigo: f.codigo.trim() || null, descricao: f.descricao.trim(), disciplina: f.disciplina.trim().toUpperCase() || 'OUTROS',
+      ...(travado ? {} : { nivel: f.nivel, torre_id: f.torre ? +f.torre : null }),
+    }
+    setSalvando(true)
+    try {
+      let id = tarefa?.id
+      if (tarefa) {
+        const { error } = await supabase.from('tarefas_obra').update(campos).eq('id', id)
+        if (error) return setErro(msgDuplicada(error))
+      } else {
+        const { data, error } = await supabase.from('tarefas_obra').insert({ ...campos, obra_id: obra.id, origem: 'cadastro manual' }).select('id').single()
+        if (error) return setErro(msgDuplicada(error))
+        id = data.id
+      }
+      if (precoMudou) {
+        const { error } = await supabase.from('precos').upsert({ tarefa_id: id, valor, vigente_desde: f.desde }, { onConflict: 'tarefa_id,vigente_desde' })
+        if (error) {
+          if (!tarefa) await supabase.from('tarefas_obra').delete().eq('id', id)   // não deixa tarefa nova sem preço
+          return setErro(msgErro(error))
+        }
+      }
+      const quando = f.desde === hoje ? '' : ` (preço vale a partir de ${new Date(f.desde + 'T12:00').toLocaleDateString('pt-BR')})`
+      aoSalvar(`${tarefa ? 'Tarefa atualizada' : 'Tarefa criada'}: ${campos.descricao}${precoMudou ? quando : ''}.`)
+    } finally { setSalvando(false) }
+  }
+
+  async function ativar(ativa) {
+    const { error } = await supabase.from('tarefas_obra').update({ ativa }).eq('id', tarefa.id)
+    if (error) return setErro(msgErro(error))
+    aoSalvar(ativa ? `Tarefa reativada: ${tarefa.descricao}.` : `Tarefa desativada: ${tarefa.descricao}. Ela sai do Lançar, mas o histórico fica.`)
+  }
+
+  async function excluir() {
+    if (!confirm(`Excluir a tarefa "${tarefa.descricao}" e todos os preços dela?`)) return
+    setErro('')
+    const { error } = await supabase.from('tarefas_obra').delete().eq('id', tarefa.id)
+    if (!error) return aoSalvar(`Tarefa excluída: ${tarefa.descricao}.`)
+    if (!ehFK(error)) return setErro(msgErro(error))
+    setUsada(true)
+    if (confirm('Esta tarefa já tem lançamentos e não pode ser excluída.\n\nDesativar? Ela sai do Lançar, mas o histórico fica.')) ativar(false)
+  }
+
+  return (
+    <Janela titulo={tarefa ? 'Editar tarefa' : 'Nova tarefa'} aoFechar={aoFechar} largura={520}>
+      <form onSubmit={salvar}>
+        <label>Descrição<input value={f.descricao} onChange={mudar('descricao')} required autoFocus={!tarefa} placeholder="Ex.: Enfiação do apartamento" /></label>
+        <div className="linha">
+          <label>Código<input value={f.codigo} onChange={mudar('codigo')} placeholder="Opcional (ex.: 02.05)" /></label>
+          <label>Disciplina
+            <input value={f.disciplina} onChange={mudar('disciplina')} list="disciplinas-obra" placeholder="Ex.: ELÉTRICA" />
+            <datalist id="disciplinas-obra">{disciplinas.map(d => <option key={d} value={d} />)}</datalist>
+          </label>
+        </div>
+        <div className="linha">
+          <label>Lançada por
+            <select value={f.nivel} onChange={mudar('nivel')} disabled={travado}>
+              {Object.entries(NIVEIS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+            </select>
+          </label>
+          <label>Torre
+            <select value={f.torre} onChange={mudar('torre')} disabled={travado}>
+              <option value="">Todas as torres</option>
+              {torres.map(t => <option key={t.id} value={t.id}>{t.nome}</option>)}
+            </select>
+          </label>
+        </div>
+        {tarefa && usada && <p className="pequeno sutil">Esta tarefa já tem lançamentos: o nível e a torre não podem mudar. Se precisar, desative-a e crie outra.</p>}
+        <div className="linha">
+          <label>Preço por {NIVEIS[f.nivel].toLowerCase()} (R$, sem imposto)<input value={f.preco} onChange={mudar('preco')} inputMode="decimal" required placeholder="Ex.: 125,50" /></label>
+          {precoMudou && <label>{tarefa ? 'Novo preço vale a partir de' : 'Vale a partir de'}<input type="date" value={f.desde} onChange={mudar('desde')} required /></label>}
+        </div>
+        {tarefa && precoMudou && <p className="pequeno sutil">O preço antigo continua valendo antes dessa data. Lançamentos já feitos não mudam.</p>}
+        <button disabled={salvando || (tarefa && usada === null)}>{salvando ? 'Salvando…' : tarefa ? 'Salvar' : 'Criar tarefa'}</button>
+      </form>
+
+      {historico.length > 1 && (
+        <>
+          <hr />
+          <p className="pequeno"><b>Histórico de preços</b></p>
+          <ul className="pequeno sutil">
+            {historico.map(p => <li key={p.vigente_desde}>{brl(Number(p.valor))} desde {new Date(p.vigente_desde + 'T12:00').toLocaleDateString('pt-BR')}</li>)}
+          </ul>
+        </>
+      )}
+
+      {tarefa && (
+        <>
+          <hr />
+          <div className="zona-perigo">
+            <p className="pequeno">{tarefa.ativa
+              ? 'Desativar: a tarefa sai do Lançar, mas os lançamentos e relatórios continuam. Excluir só funciona se ela nunca foi lançada.'
+              : 'A tarefa está desativada. Reativar volta a mostrá-la no Lançar.'}</p>
+            <button type="button" className="secundario" onClick={() => ativar(!tarefa.ativa)}>{tarefa.ativa ? 'Desativar tarefa' : 'Reativar tarefa'}</button>
+            {usada === false && <button type="button" className="perigo" onClick={excluir}>Excluir tarefa</button>}
+          </div>
+        </>
+      )}
+      {erro && <p className="erro">{erro}</p>}
+    </Janela>
   )
 }
 
