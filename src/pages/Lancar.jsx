@@ -3,10 +3,13 @@ import { supabase, msgErro } from '../lib/supabase'
 import { useAuth } from '../lib/auth'
 import { brl, num, NIVEIS } from '../lib/util'
 import {
-  TIPOS, STATUS, MOTIVOS_IMPRODUTIVO, todas, divisaoPadrao, horasUteis, horasFora, paraInput, doInput,
-  dataHora, hora, dia, duracao, resumoLocais, resumoTarefas, erroLancamento,
+  TIPOS, MOTIVOS_IMPRODUTIVO, todas, divisaoPadrao, horasUteis, horasFora, paraInput, doInput,
+  hora, dia, duracao, resumoLocais, resumoTarefas, erroLancamento, situacao, resumirMudancas,
 } from '../lib/lancamento'
+import { MessageSquarePlus, Pencil, Send } from 'lucide-react'
 import GradeLocais from '../components/GradeLocais'
+import { BotaoAlteracoes } from '../components/RegistroAlteracoes'
+import { SugerirAjuste } from '../components/Sugestoes'
 import LancarLote from './LancarLote'
 
 const CHAVE_OBRA = 'atarefando-obra'
@@ -15,7 +18,8 @@ export default function Lancar() {
   const [obras, setObras] = useState(null)
   const [obraId, setObraId] = useState(() => Number(localStorage.getItem(CHAVE_OBRA)) || null)
   const [aba, setAba] = useState('andamento')
-  const { pode } = useAuth()
+  const [sugerindo, setSugerindo] = useState(false)
+  const { pode, cargo, usuario } = useAuth()
 
   useEffect(() => {
     supabase.from('obras').select('id,nome,sigla').eq('ativa', true).order('nome')
@@ -32,6 +36,7 @@ export default function Lancar() {
   if (!obras) return <p>Carregando…</p>
   if (!obras.length) return <p className="cartao">Você ainda não está ligado a nenhuma obra. Peça ao gestor para liberar.</p>
   const obra = obras.find(o => o.id === obraId)
+  const devolvidos = (dados.recentes ?? []).filter(l => l.etapa === 'devolvido' && l.pode_editar && l.lancado_por === usuario.id)
 
   return (
     <div className="lancar">
@@ -44,7 +49,21 @@ export default function Lancar() {
           ))}
         </div>
       )}
-      <h2>{obra?.nome}</h2>
+      <div className="titulo-obra">
+        <h2>{obra?.nome}</h2>
+        {cargo !== 'gestor' && obra && (
+          <button type="button" className="mini secundario" onClick={() => setSugerindo(true)} title="Preço errado, tarefa ou apto faltando…">
+            <MessageSquarePlus size={14} /> Sugerir ajuste na obra
+          </button>
+        )}
+      </div>
+      {sugerindo && <SugerirAjuste obra={obra} aoFechar={() => setSugerindo(false)} />}
+      {devolvidos.length > 0 && aba !== 'recentes' && (
+        <p className="aviso">
+          {devolvidos.length === 1 ? '1 lançamento seu foi devolvido' : `${devolvidos.length} lançamentos seus foram devolvidos`} para correção.{' '}
+          <button type="button" className="mini" onClick={() => setAba('recentes')}>Ver e corrigir</button>
+        </p>
+      )}
       <nav className="abas">
         <a href="#" className={aba === 'andamento' ? 'active' : ''} onClick={e => { e.preventDefault(); setAba('andamento') }}>
           Em andamento {dados.abertos?.length ? <span className="contador">{dados.abertos.length}</span> : null}
@@ -122,8 +141,7 @@ function useAgora() {
 // ---------------------------------------------------------------------------
 function EmAndamento({ dados, aoNovo }) {
   useAgora()
-  const { usuario, pode } = useAuth()
-  const mexe = l => l.lancado_por === usuario.id || pode('andamento_outros')
+  const mexe = l => l.pode_editar
   const [concluindo, setConcluindo] = useState(null)
   if (!dados.abertos.length) {
     return (
@@ -247,27 +265,83 @@ function BotaoCancelar({ l, dados }) {
 // Recentes
 // ---------------------------------------------------------------------------
 function Recentes({ dados }) {
-  const { usuario, pode } = useAuth()
   const [verCancelados, setVerCancelados] = useState(false)
+  const [editando, setEditando] = useState(null)   // { id, modo: 'editar' | 'sugerir' }
+  const [ok, setOk] = useState('')
   const lista = dados.recentes.filter(l => verCancelados || l.status !== 'cancelado')
+
+  async function reenviar(l) {
+    setOk('')
+    const { error } = await supabase.rpc('reenviar_lancamento', { p_id: l.id })
+    if (error) return alert(msgErro(error))
+    setOk(`Lançamento #${l.id} reenviado para aprovação.`)
+    dados.recarregar()
+  }
+
   return (
     <>
       <label className="check"><input type="checkbox" checked={verCancelados} onChange={e => setVerCancelados(e.target.checked)} /> Mostrar cancelados</label>
+      {ok && <p className="ok">{ok}</p>}
       {!lista.length && <p className="sutil">Nada lançado ainda.</p>}
-      {lista.map(l => (
-        <div key={l.id} className={`cartao lanc tipo-${l.tipo} status-${l.status}`}>
-          <CabecalhoLanc l={l} mostrarValor />
-          <p className="tempo">
-            {dia(l.inicio)} · {hora(l.inicio)}–{hora(l.termino)} · {num(Number(l.horas ?? 0))} h
-            {Number(l.horas_fora) > 0 && <b className="aviso-fora"> ({num(Number(l.horas_fora))} h fora)</b>}
-            <span className={`status ${l.status}`}>{STATUS[l.status]}</span>
-          </p>
-          {(l.status === 'recusado' || l.status === 'cancelado') && l.justificativa && (
-            <p className={l.status === 'recusado' ? 'erro' : 'sutil pequeno'}>Motivo: {l.justificativa}</p>
-          )}
-          {l.status === 'concluido' && (l.lancado_por === usuario.id || pode('andamento_outros') || pode('aprovar')) && <div className="acoes"><BotaoCancelar l={l} dados={dados} /></div>}
-        </div>
-      ))}
+      {lista.map(l => {
+        if (editando?.id === l.id) {
+          return (
+            <div key={l.id} className="cartao editar-aprovacao">
+              <div className="lanc-topo">
+                <span className={`etiqueta ${l.tipo}`}>{TIPOS[l.tipo]}</span>
+                <span className="sutil pequeno">{editando.modo === 'sugerir' ? 'Sugerindo correção' : 'Editando'} #{l.id}</span>
+              </div>
+              <EditarLancamento l={l} sugerir={editando.modo === 'sugerir'} fechar={() => setEditando(null)}
+                aoSalvar={msg => { setEditando(null); setOk(msg); dados.recarregar() }} />
+            </div>
+          )
+        }
+        const sit = situacao(l)
+        return (
+          <div key={l.id} className={`cartao lanc tipo-${l.tipo} status-${l.status}`}>
+            <CabecalhoLanc l={l} mostrarValor />
+            <p className="tempo">
+              {dia(l.inicio)} · {hora(l.inicio)}–{hora(l.termino)} · {num(Number(l.horas ?? 0))} h
+              {Number(l.horas_fora) > 0 && <b className="aviso-fora"> ({num(Number(l.horas_fora))} h fora)</b>}
+              <span className={`status ${sit.classe}`}>{sit.texto}</span>
+            </p>
+            {(l.status === 'recusado' || l.status === 'cancelado') && l.justificativa && (
+              <p className={l.status === 'recusado' ? 'erro' : 'sutil pequeno'}>Motivo: {l.justificativa}</p>
+            )}
+            {l.etapa === 'devolvido' && <p className="aviso pequeno">O que corrigir: {l.devolucao}</p>}
+            {l.sugestoes_pendentes > 0 && <p className="pequeno sutil">{l.sugestoes_pendentes} sugestão(ões) de correção aguardando decisão.</p>}
+            <div className="acoes">
+              {l.status === 'concluido' && l.pode_editar && (
+                <button className="secundario" onClick={() => { setOk(''); setEditando({ id: l.id, modo: 'editar' }) }}><Pencil size={15} /> {l.etapa === 'devolvido' ? 'Corrigir' : 'Editar'}</button>
+              )}
+              {l.etapa === 'devolvido' && l.pode_editar && <button className="secundario" onClick={() => reenviar(l)}><Send size={15} /> Reenviar sem mudar</button>}
+              {l.status === 'concluido' && !l.pode_editar && (
+                <button className="secundario" onClick={() => { setOk(''); setEditando({ id: l.id, modo: 'sugerir' }) }} title="O lançamento já foi aprovado por quem está acima: mande a correção como sugestão">
+                  <MessageSquarePlus size={15} /> Sugerir correção
+                </button>
+              )}
+              <BotaoAlteracoes id={l.id} />
+              {l.status === 'concluido' && l.pode_editar && <BotaoCancelar l={l} dados={dados} />}
+            </div>
+          </div>
+        )
+      })}
+    </>
+  )
+}
+
+// Editor de um lançamento já concluído (Recentes e Aprovação): o mesmo formulário do Lançar, preenchido.
+// sugerir = em vez de gravar, manda a mudança como sugestão de correção.
+export function EditarLancamento({ l, fechar, aoSalvar, sugerir }) {
+  const dados = useDadosObra(l.obra_id)
+  if (!dados.pronto) return <p>Carregando…</p>
+  if (dados.erro) return <p className="erro">{dados.erro}</p>
+  const faltam = l.colaboradores.filter(c => !dados.colaboradores.some(x => x.id === c.id))
+  return (
+    <>
+      {faltam.length > 0 && <p className="aviso pequeno">⚠ {faltam.map(c => c.nome).join(', ')} não está(ão) mais disponível(is) para lançar (inativo ou sem função) e sai(em) se você salvar.</p>}
+      {sugerir && <p className="pequeno sutil">Faça a correção como se fosse editar. Ela vai como sugestão para quem pode alterar o lançamento (o líder da obra ou o gestor), que aceita ou recusa.</p>}
+      <NovoLancamento obraId={l.obra_id} dados={dados} editar={l} sugerir={sugerir} aoSalvar={aoSalvar} aoCancelar={fechar} />
     </>
   )
 }
@@ -277,7 +351,7 @@ function Recentes({ dados }) {
 // ---------------------------------------------------------------------------
 // Formulário de lançamento. Com "editar" (um lançamento concluído de lancamentos_detalhe),
 // vira o editor da Aprovação: tipo fixo, horário obrigatório, % por local e grava com editar_lancamento().
-export function NovoLancamento({ obraId, dados, aoSalvar, editar, aoCancelar }) {
+export function NovoLancamento({ obraId, dados, aoSalvar, editar, aoCancelar, sugerir }) {
   const { pode, usuario } = useAuth()
   const ed = editar
   const servicosIniciais = useMemo(() => agruparServicos(dados.tarefas), [dados.tarefas])
@@ -404,6 +478,17 @@ export function NovoLancamento({ obraId, dados, aoSalvar, editar, aoCancelar }) 
       itens: temItem ? itens.map(i => ({ tarefa_id: i.tarefa.id, local_id: i.local.id, percentual: tipo === 'tarefa' ? i.pct : null })) : [],
       colaboradores: escolhidos.map(c => ({ id: c.id, participacao: comDivisao ? Number(divisao[c.id]) : null })),
     }
+    if (sugerir) {
+      const mudancas = resumirMudancas(ed, p, dados)
+      if (!mudancas.length) return setErro('Nada mudou: altere o que precisa ser corrigido antes de enviar.')
+      const comentario = prompt(`Sua sugestão:\n• ${mudancas.join('\n• ')}\n\nQuer explicar o motivo? (opcional)`, '')
+      if (comentario == null) return
+      setSalvando(true)
+      const { error } = await supabase.rpc('sugerir_correcao', { p_id: ed.id, p, p_resumo: mudancas, p_texto: comentario.trim() || null })
+      setSalvando(false)
+      if (error) return setErro(msgErro(error))
+      return aoSalvar(`Sugestão de correção do lançamento #${ed.id} enviada.`)
+    }
     setSalvando(true)
     const { error } = ed
       ? await supabase.rpc('editar_lancamento', { p_id: ed.id, p })
@@ -414,6 +499,7 @@ export function NovoLancamento({ obraId, dados, aoSalvar, editar, aoCancelar }) 
       carregarExecucao()
       return
     }
+    if (ed) return aoSalvar(`Lançamento #${ed.id} alterado${ed.etapa === 'devolvido' ? ' e reenviado para aprovação' : ''}.`)
     aoSalvar(!fim)
   }
 
@@ -557,7 +643,7 @@ export function NovoLancamento({ obraId, dados, aoSalvar, editar, aoCancelar }) 
         {erro && <p className="erro">{erro}</p>}
         {ed && <button type="button" className="secundario" onClick={aoCancelar}>Cancelar</button>}
         <button disabled={salvando} className="grande">
-          {salvando ? 'Salvando…' : ed ? 'Salvar alterações' : fim ? 'Lançar (concluído)' : 'Iniciar'}
+          {salvando ? 'Salvando…' : sugerir ? 'Enviar sugestão' : ed ? (ed.etapa === 'devolvido' ? 'Salvar e reenviar' : 'Salvar alterações') : fim ? 'Lançar (concluído)' : 'Iniciar'}
         </button>
       </div>
     </form>

@@ -2,11 +2,11 @@ import { useEffect, useMemo, useState } from 'react'
 import { supabase, msgErro } from '../lib/supabase'
 import { useAuth } from '../lib/auth'
 import { brl, num, baixarCSV } from '../lib/util'
-import { TIPOS, STATUS, todas, competenciaDe, nomeCompetencia, resumoLocais, resumoTarefas } from '../lib/lancamento'
+import { TIPOS, situacao as situacaoDe, todas, competenciaDe, nomeCompetencia, resumoLocais, resumoTarefas } from '../lib/lancamento'
 
 const SITUACOES = {
-  validos: { nome: 'Aprovados e aguardando', status: ['concluido', 'aprovado', 'fechado'] },
-  aprovados: { nome: 'Só aprovados', status: ['aprovado', 'fechado'] },
+  aprovados: { nome: 'Só aprovados (o que conta)', status: ['aprovado', 'fechado'] },
+  validos: { nome: 'Aprovados e em aprovação', status: ['concluido', 'aprovado', 'fechado'] },
   todos: { nome: 'Todos (inclusive cancelados)', status: null },
 }
 
@@ -22,7 +22,7 @@ export default function Relatorio() {
   const [obras, setObras] = useState([])
   const [ref, setRef] = useState(competenciaDe())
   const [obra, setObra] = useState('')
-  const [situacao, setSituacao] = useState('validos')
+  const [situacao, setSituacao] = useState('aprovados')
   const [lista, setLista] = useState(null)
   const [erro, setErro] = useState('')
 
@@ -70,7 +70,7 @@ export default function Relatorio() {
         ref.slice(0, 7), l.obra_nome, new Date(l.inicio).toLocaleDateString('pt-BR'),
         new Date(l.inicio).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }),
         l.termino ? new Date(l.termino).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) : '',
-        Number(l.horas ?? 0), TIPOS[l.tipo], STATUS[l.status], resumoTarefas(l.itens),
+        Number(l.horas ?? 0), TIPOS[l.tipo], situacaoDe(l).texto, resumoTarefas(l.itens),
         [...new Set(l.itens.map(i => i.codigo).filter(Boolean))].join(' + '),
         [...new Set(l.itens.map(i => i.disciplina).filter(Boolean))].join(' + '),
         resumoLocais(l.itens), c.nome, c.matricula, c.funcao,

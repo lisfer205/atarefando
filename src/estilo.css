@@ -452,3 +452,20 @@ button.ala-rotulo:disabled { opacity: .5; }
   .lote-botoes { justify-content: flex-end; }
   .lote-obs, .lote-equipe, .lote-resumo, .lote-grade { margin-left: 0; width: 100%; }
 }
+
+/* C13: escada de aprovação, sugestões e registro de alterações */
+.status.devolvido { background: var(--amarelo); color: var(--texto); }
+.lanc .status { margin-left: auto; }
+.lanc-topo .status { margin-left: 0; }
+.status.sug-pendente { background: var(--amarelo); color: var(--texto); }
+.status.sug-aceita { background: var(--ok-fundo); color: var(--verde); }
+.status.sug-recusada { background: transparent; color: var(--sutil); }
+.mudancas { margin: .3rem 0 .5rem; padding-left: 1.2rem; }
+.mudancas li { margin: .1rem 0; }
+.registro { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: .6rem; max-height: 65vh; overflow-y: auto; }
+.registro > li { border-left: 3px solid var(--borda); padding-left: .7rem; }
+.registro ul { margin: .2rem 0 0; padding-left: 1.1rem; }
+.cargo-perfil { margin: .4rem 0 .8rem; }
+.cargo-perfil label { max-width: 260px; }
+.cargo-perfil p { margin: .3rem 0 0; }
+.acoes button svg { vertical-align: -2px; margin-right: .2rem; }

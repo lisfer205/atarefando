@@ -20,7 +20,7 @@ function dispositivo() {
 }
 
 // Diminui a foto antes de enviar (máx. 1600 px, JPEG): um print de celular cai para ~200 KB
-async function reduzirImagem(arquivo, max = 1600) {
+export async function reduzirImagem(arquivo, max = 1600) {
   const img = await createImageBitmap(arquivo)
   const escala = Math.min(1, max / Math.max(img.width, img.height))
   const c = Object.assign(document.createElement('canvas'), { width: Math.round(img.width * escala), height: Math.round(img.height * escala) })

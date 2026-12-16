@@ -3,6 +3,13 @@ import { Copy, Pencil, Plus, Trash2 } from 'lucide-react'
 import { supabase, msgErro } from '../lib/supabase'
 import { useAuth } from '../lib/auth'
 import { BotaoIcone, Chave, Janela } from '../components/ui'
+import { CARGOS } from '../lib/lancamento'
+
+const EXPLICA_CARGO = {
+  membro: 'Lança nas obras dele; não aprova. Depois que o líder aprova, só sugere correções.',
+  lider: 'Aprova os lançamentos dos membros das obras ligadas a ele. Os lançamentos dele vão direto para o gestor.',
+  gestor: 'Dá a aprovação final (o que conta no Relatório) e decide as sugestões de ajuste na base das obras.',
+}
 
 // Perfis (conjuntos de permissões) e exceções por pessoa — como no Bora Instal
 export default function Permissoes() {
@@ -67,6 +74,13 @@ function Perfis({ perfis, usuarios, grupos, catalogo, recarregar, setErro }) {
     recarregar()
   }
 
+  async function mudarCargo(cargo) {
+    setErro('')
+    const { error } = await supabase.from('perfis').update({ cargo }).eq('id', sel.id)
+    if (error) return setErro(msgErro(error))
+    recarregar()
+  }
+
   async function renomear() {
     const nome = prompt('Novo nome do perfil:', sel.nome)
     if (!nome?.trim() || nome.trim() === sel.nome) return
@@ -79,7 +93,7 @@ function Perfis({ perfis, usuarios, grupos, catalogo, recarregar, setErro }) {
     e.preventDefault()
     const base = perfis.find(p => p.id === +novo.copiar)
     const permissoes = base ? (base.tudo ? catalogo.map(c => c.chave).filter(c => c !== 'permissoes') : base.permissoes) : []
-    const { data, error } = await supabase.from('perfis').insert({ nome: novo.nome.trim(), permissoes }).select('id').single()
+    const { data, error } = await supabase.from('perfis').insert({ nome: novo.nome.trim(), permissoes, cargo: base?.cargo ?? 'membro' }).select('id').single()
     if (error) return setErro(msgErro(error))
     setNovo(null); setSelId(data.id); recarregar()
   }
@@ -120,6 +134,14 @@ function Perfis({ perfis, usuarios, grupos, catalogo, recarregar, setErro }) {
           {sel.tudo ? 'O perfil Gestor tem todas as permissões, sempre. É o único que gerencia perfis e permissões.'
             : `${pessoas(sel.id).map(u => u.nome.split(' ')[0]).join(', ') || 'Ninguém neste perfil.'}`}
         </p>
+        <div className="cargo-perfil">
+          <label>Cargo na aprovação
+            <select value={sel.cargo} disabled={sel.tudo} onChange={e => mudarCargo(e.target.value)}>
+              {Object.entries(CARGOS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+            </select>
+          </label>
+          <p className="pequeno sutil">{EXPLICA_CARGO[sel.cargo]}</p>
+        </div>
         {grupos.map(([grupo, itens]) => (
           <div key={grupo} className="grupo-perm">
             <h4>{grupo}</h4>

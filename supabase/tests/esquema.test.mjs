@@ -194,7 +194,7 @@ await espera('líder NÃO infla a quantidade do item', L1,
   { check: r => r[0].q === 1 && r[0].v === 272.73 })
 
 // --- Concluir
-await espera('gestor NÃO aprova o que está em execução', G, `update lancamentos set status = 'aprovado' where id = ${ABERTO}`, { erro: 'concluídos' })
+await espera('gestor NÃO aprova o que está em execução', G, `select aprovar_lancamentos(array[${ABERTO}]::bigint[])`, { erro: 'concluídos' })
 await espera('concluir com 30% (fez menos que o reservado) → R$ 163,64', L1,
   `select concluir_lancamento(${ABERTO}, '2026-11-27 12:00-03', '[{"id": ${(await db.query(`select id from lancamento_itens where lancamento_id = ${ABERTO}`)).rows[0].id}, "percentual": 30}]')`)
 await confere('…concluído, 5 h, R$ 163,64', async () => {
@@ -243,9 +243,13 @@ await espera('gestor lança prêmio de R$ 300 para Davi e Caio', G,
 await confere('…R$ 150 para cada', async () => (await valores(await ultimo())).partes.join() === '150,150')
 
 // --- Aprovação e cancelamento
-await espera('líder NÃO aprova', L1, `update lancamentos set status = 'aprovado' where id = 1`, { erro: 'permissão de aprovar' })
+await espera('lançamento do líder sobe direto para o gestor', G, `select etapa from lancamentos where id = 1`, { check: r => r[0].etapa === 'gestor' })
+await espera('NINGUÉM aprova por UPDATE direto', G, `update lancamentos set status = 'aprovado' where id = 1`, { erro: 'botões' })
+await espera('líder NÃO aprova o próprio lançamento', L1, `select aprovar_lancamentos(array[1]::bigint[])`, { erro: 'aguarda o gestor' })
 await espera('líder NÃO apaga', L1, `delete from lancamentos where id = 1 returning id`, { check: r => r.length === 0 })
-await espera('gestor aprova', G, `update lancamentos set status = 'aprovado' where id = 1 returning aprovado_por`, { check: r => r[0].aprovado_por === G })
+await espera('gestor aprova', G, `select aprovar_lancamentos(array[1]::bigint[]) n`, { check: r => r[0].n === 1 })
+await espera('…aprovado, com quem aprovou e sem etapa', G, `select status, aprovado_por, etapa from lancamentos where id = 1`,
+  { check: r => r[0].status === 'aprovado' && r[0].aprovado_por === G && r[0].etapa === null })
 await espera('líder NÃO altera item aprovado', L1, `update lancamento_itens set percentual = 10 where lancamento_id = 1`, { erro: 'aprovado' })
 await espera('líder NÃO tira colaborador de aprovado', L1, `delete from lancamento_colaboradores where lancamento_id = 1 returning 1`, { check: r => r.length === 0 })
 const L3 = (await db.query(`select lancamento_id id from lancamento_itens where local_id = ${P3}`)).rows[0].id
@@ -256,8 +260,8 @@ await espera('…3º pav sai da grade', L1, `select * from execucao_itens where 
 await espera('após cancelar, 3º pav pode ser lançado de novo', L1,
   tarefa([P3], 100, '2026-11-24 13:00-03', '2026-11-24 17:00-03', [3]))
 await espera('cancelado NÃO reabre', G, `update lancamentos set status = 'concluido' where id = ${L3}`, { erro: 'lançamento novo' })
-await espera('recusar com motivo (gestor)', G,
-  `update lancamentos set status = 'recusado', justificativa = 'foto não confere' where id = ${ABERTO} returning id`)
+await espera('recusar sem motivo → barrado', G, `select recusar_lancamento(${ABERTO}, ' ')`, { erro: 'motivo' })
+await espera('recusar com motivo (gestor)', G, `select recusar_lancamento(${ABERTO}, 'foto não confere')`)
 await espera('…recusado libera os 30% do 5º pav', L1, `select * from execucao_itens where local_id = ${P5}`, { check: r => r.length === 0 })
 await espera('detalhe traz local legível e nomes', L1,
   `select itens->0->>'local' local, colaboradores->0->>'nome' nome from lancamentos_detalhe where id = 1`,
@@ -332,9 +336,10 @@ await espera('líder bloqueado NÃO vê a obra', L1, `select * from obras`, { ch
 const APO = '00000000-0000-0000-0000-00000000000e'   // apontador (perfil restrito) na obra A
 const RH = '00000000-0000-0000-0000-00000000000f'   // cuida de usuários, mas não de permissões
 await db.exec(`update usuarios set ativo = true where id = '${L1}'`)
-await espera('gestor tem todas as permissões', G, `select minhas_permissoes() p`, { check: r => r[0].p.includes('permissoes') && r[0].p.includes('aprovar') })
-await espera('líder tem as do perfil Líder, sem aprovar', L1, `select minhas_permissoes() p`,
-  { check: r => r[0].p.includes('lancar_tarefa') && !r[0].p.includes('aprovar') && !r[0].p.includes('permissoes') })
+await espera('gestor tem todas as permissões e cargo gestor', G, `select minhas_permissoes() p, meu_cargo() c`,
+  { check: r => r[0].p.includes('permissoes') && r[0].p.includes('cad_precos') && r[0].c === 'gestor' })
+await espera('líder tem as do perfil Líder e cargo líder', L1, `select minhas_permissoes() p, meu_cargo() c`,
+  { check: r => r[0].p.includes('lancar_tarefa') && !r[0].p.includes('permissoes') && r[0].c === 'lider' })
 await espera('líder NÃO cria perfil', L1, `insert into perfis (nome, permissoes) values ('X', '{}')`, { erro: 'row-level' })
 await espera('gestor cria perfil Apontador (só improdutivo)', G,
   `insert into perfis (nome, permissoes) values ('Apontador', array['tela_lancar', 'lancar_improdutivo', 'lancar_retroativo', 'chave_que_nao_existe']) returning permissoes`,
@@ -489,8 +494,8 @@ await espera('lote: tarefa de 50% do 5º pav pelo Caio (seg 07:00–12:00)', L1,
           itens: [{ tarefa_id: PEX, local_id: P5, percentual: 50 }], colaboradores: [{ id: 3 }] }]))
 const ED = await ultimo()
 const edita = p => `select editar_lancamento(${ED}, '${JSON.stringify({ inicio: '2026-11-10 07:00-03', termino: '2026-11-10 17:00-03', ...p })}'::jsonb)`
-await espera('líder NÃO edita na aprovação', L1, edita({ itens: [{ tarefa_id: PEX, local_id: P5, percentual: 70 }], colaboradores: [{ id: 3 }] }),
-  { erro: 'Só quem aprova' })
+await espera('líder de outra obra NÃO edita', L2, edita({ itens: [{ tarefa_id: PEX, local_id: P5, percentual: 70 }], colaboradores: [{ id: 3 }] }),
+  { erro: 'não encontrado' })
 await espera('aprovador edita: 70%, entra o Davi (50/50), término 17:00', G,
   edita({ itens: [{ tarefa_id: PEX, local_id: P5, percentual: 70 }], colaboradores: [{ id: 3, participacao: 50 }, { id: 1, participacao: 50 }] }))
 await confere('…R$ 381,82 dividido 190,91 / 190,91, 8,8 h', async () => {
@@ -512,9 +517,139 @@ await confere('…Davi saiu; a divisão é a padrão para Bruno e Caio', async (
   const padrao = (await db.query(`select participacao::float p from divisao_padrao(array[3, 2]) order by colaborador_id`)).rows.map(r => r.p)
   return (v.divisao.join() === padrao.join() && v.total === 381.82 && v.partes.length === 2) || { v, padrao }
 })
-await como(G, () => db.query(`update lancamentos set status = 'aprovado' where id = ${ED}`))
+await como(G, () => db.query(`select aprovar_lancamentos(array[${ED}]::bigint[])`))
 await espera('editar lançamento aprovado → barrado', G,
   edita({ itens: [{ tarefa_id: PEX, local_id: P5, percentual: 70 }], colaboradores: [{ id: 3 }] }), { erro: 'concluídos' })
+
+// =============================================================================
+// C13. Escada de aprovação, sugestões de ajuste e registro de alterações
+// =============================================================================
+const M1 = '00000000-0000-0000-0000-000000000010'   // membro da obra A (líder: Ana)
+const M3 = '00000000-0000-0000-0000-000000000011'   // membro de uma obra sem líder
+await db.exec(`
+  insert into auth.users (id, email) values ('${M1}', 'mara@atarefando.app'), ('${M3}', 'nei@atarefando.app');
+  insert into usuarios (id, nome, login, perfil_id) values
+    ('${M1}', 'Mara', 'mara', (select id from perfis where nome = 'Membro')),
+    ('${M3}', 'Nei', 'nei', (select id from perfis where nome = 'Membro'));
+  insert into obras (nome, sigla) values ('Obra Sem Líder', 'OSL');
+  insert into usuario_obra values ('${M1}', 1), ('${M3}', (select id from obras where sigla = 'OSL'));
+`)
+const OSL = (await db.query(`select id from obras where sigla = 'OSL'`)).rows[0].id
+const A501 = await apto(501)
+await espera('perfil Membro tem cargo membro e não mexe em preços', M1, `select meu_cargo() c, minhas_permissoes() p`,
+  { check: r => r[0].c === 'membro' && r[0].p.includes('lancar_tarefa') && !r[0].p.includes('cad_precos') })
+await espera('membro NÃO muda preço', M1, `update precos set valor = 1 returning id`, { check: r => r.length === 0 })
+
+// escada
+await espera('membro lança tarefa (501, 50%, Davi)', M1, tarefa([A501], 50, '2026-12-08 07:00-03', '2026-12-08 12:00-03', [1], ENF))
+const MT = await ultimo()
+await espera('…sobe para o líder da obra', M1, `select etapa, pode_editar from lancamentos_detalhe where id = ${MT}`,
+  { check: r => r[0].etapa === 'lider' && r[0].pode_editar === true })
+await espera('membro de obra sem líder → direto para o gestor', M3,
+  L({ obra_id: OSL, tipo: 'improdutivo', motivo_improdutivo: 'Chuva', inicio: '2026-12-08 07:00-03', termino: '2026-12-08 08:00-03', colaboradores: [{ id: 2 }] }))
+await espera('…etapa gestor', G, `select etapa from lancamentos where id = (select max(id) from lancamentos)`, { check: r => r[0].etapa === 'gestor' })
+await espera('lançamento NÃO nasce aprovado pela API', M1,
+  `insert into lancamentos (tipo, obra_id, motivo_improdutivo, inicio, termino, status) values ('improdutivo', 1, 'Chuva', '2026-12-09 07:00-03', '2026-12-09 08:00-03', 'aprovado')`,
+  { erro: 'execução ou concluído' })
+await espera('membro NÃO pula a etapa por UPDATE direto', M1, `update lancamentos set etapa = 'gestor' where id = ${MT} returning etapa`,
+  { check: r => r[0].etapa === 'lider' })
+await espera('membro NÃO aprova o próprio', M1, `select aprovar_lancamentos(array[${MT}]::bigint[])`, { erro: 'aguarda o líder' })
+await espera('líder de outra obra NÃO aprova', L2, `select aprovar_lancamentos(array[${MT}]::bigint[])`, { erro: 'não encontrado' })
+const editaMT = (pct, extra = {}) => `select editar_lancamento(${MT}, '${JSON.stringify({ inicio: '2026-12-08 07:00-03', termino: '2026-12-08 12:00-03',
+  itens: [{ tarefa_id: ENF, local_id: A501, percentual: pct }], colaboradores: [{ id: 1, participacao: 100 }], ...extra })}'::jsonb)`
+await espera('membro edita o próprio enquanto o líder não aprova (60%)', M1, editaMT(60))
+await espera('líder aprova o do membro → sobe para o gestor', L1, `select aprovar_lancamentos(array[${MT}]::bigint[]) n`, { check: r => r[0].n === 1 })
+await espera('…etapa gestor, com o líder que aprovou, ainda fora do "aprovado"', G,
+  `select status, etapa, aprovado_lider_nome, pode_editar from lancamentos_detalhe where id = ${MT}`,
+  { check: r => r[0].status === 'concluido' && r[0].etapa === 'gestor' && r[0].aprovado_lider_nome === 'Ana' && r[0].pode_editar })
+await espera('membro NÃO edita depois que o líder aprovou', M1, editaMT(70), { erro: 'sugestão' })
+await espera('membro NÃO cancela depois que o líder aprovou', M1,
+  `update lancamentos set status = 'cancelado', justificativa = 'x' where id = ${MT}`, { erro: 'aprovado pelo líder' })
+await espera('membro NÃO mexe no item direto', M1, `update lancamento_itens set percentual = 100 where lancamento_id = ${MT}`, { erro: 'aprovado pelo líder' })
+await espera('saldo reservado em aprovação: mais 50% no 501 → barrado', L1,
+  tarefa([A501], 50, '2026-12-09 07:00-03', '2026-12-09 12:00-03', [3], ENF), { erro: 'já tem 60' })
+await espera('líder da obra ainda edita o do membro (até o gestor aprovar)', L1, `select pode_editar from lancamentos_detalhe where id = ${MT}`,
+  { check: r => r[0].pode_editar === true })
+
+// sugestão de correção
+await espera('quem ainda pode editar NÃO sugere', L1, `select sugerir_correcao(${MT}, '{}'::jsonb, array['x'])`, { erro: 'edite direto' })
+await espera('membro sugere 70%', M1,
+  `select sugerir_correcao(${MT}, '${JSON.stringify({ inicio: '2026-12-08 07:00-03', termino: '2026-12-08 12:00-03',
+    itens: [{ tarefa_id: ENF, local_id: A501, percentual: 70 }], colaboradores: [{ id: 1, participacao: 100 }] })}'::jsonb,
+    array['Torre Única · 5º Pavimento · 501: 60% → 70%'], 'fiz mais do que lancei') id`)
+const SC = (await db.query(`select max(id)::int id from sugestoes`)).rows[0].id
+await espera('…o lançamento mostra a sugestão pendente', G, `select sugestoes_pendentes n from lancamentos_detalhe where id = ${MT}`, { check: r => r[0].n === 1 })
+await espera('membro NÃO decide a própria sugestão', M1, `select decidir_sugestao(${SC}, true)`, { erro: 'não pode decidir' })
+await espera('líder de outra obra NÃO vê a sugestão', L2, `select * from sugestoes`, { check: r => r.length === 0 })
+await espera('líder da obra vê e pode decidir', L1, `select pode_decidir from sugestoes_detalhe where id = ${SC}`, { check: r => r[0].pode_decidir === true })
+await espera('recusar sem resposta → barrado', L1, `select decidir_sugestao(${SC}, false)`, { erro: 'por que' })
+await espera('líder aceita: a proposta é aplicada', L1, `select decidir_sugestao(${SC}, true, 'ok')`)
+await espera('…item com 70%, sugestão aceita, continua aguardando o gestor', G,
+  `select (select percentual from lancamento_itens where lancamento_id = ${MT}) pct, (select status from sugestoes where id = ${SC}) s,
+          (select etapa from lancamentos where id = ${MT}) e`,
+  { check: r => r[0].pct === 70 && r[0].s === 'aceita' && r[0].e === 'gestor' })
+await espera('decidir de novo → barrado', G, `select decidir_sugestao(${SC}, false, 'x')`, { erro: 'já foi decidida' })
+
+// devolver e reenviar
+await espera('devolver sem dizer o que corrigir → barrado', G, `select devolver_lancamento(${MT}, '')`, { erro: 'corrigido' })
+await espera('gestor devolve', G, `select devolver_lancamento(${MT}, 'o Caio também trabalhou')`)
+await espera('…devolvido, sem a aprovação do líder, e o membro volta a editar', M1,
+  `select etapa, devolucao, aprovado_lider_por, pode_editar from lancamentos_detalhe where id = ${MT}`,
+  { check: r => r[0].etapa === 'devolvido' && r[0].devolucao && r[0].aprovado_lider_por === null && r[0].pode_editar })
+await espera('NÃO aprova devolvido', G, `select aprovar_lancamentos(array[${MT}]::bigint[])`, { erro: 'devolvido' })
+await espera('membro corrige (entra o Caio) → reenviado para o líder', M1,
+  editaMT(70, { colaboradores: [{ id: 1, participacao: 60 }, { id: 3, participacao: 40 }] }))
+await espera('…etapa líder de novo', M1, `select etapa, devolucao from lancamentos where id = ${MT}`, { check: r => r[0].etapa === 'lider' && r[0].devolucao === null })
+await espera('líder devolve', L1, `select devolver_lancamento(${MT}, 'confira o horário')`)
+await espera('membro reenvia sem mudar', M1, `select reenviar_lancamento(${MT})`)
+await espera('líder aprova de novo', L1, `select aprovar_lancamentos(array[${MT}]::bigint[]) n`, { check: r => r[0].n === 1 })
+await espera('…gestor dá a aprovação final', G, `select aprovar_lancamentos(array[${MT}]::bigint[]) n`, { check: r => r[0].n === 1 })
+await espera('…aprovado; ninguém edita mais', M1, `select status, pode_editar from lancamentos_detalhe where id = ${MT}`,
+  { check: r => r[0].status === 'aprovado' && r[0].pode_editar === false })
+
+// registro de alterações
+await espera('registro de alterações para quem vê o lançamento', M1,
+  `select count(*)::int n, bool_or(tabela = 'lancamento_itens' and acao = 'update' and local_nome like '%501') itens,
+          bool_or(depois ->> 'etapa' = 'devolvido') devolvido, bool_or(colaborador_nome = 'Caio') caio
+     from alteracoes_lancamento(${MT})`,
+  { check: r => r[0].n > 5 && r[0].itens && r[0].devolvido && r[0].caio })
+await espera('quem não vê o lançamento NÃO lê o registro', M3,`select * from alteracoes_lancamento(${MT})`, { erro: 'não encontrado' })
+await db.exec(`insert into usuario_permissoes values ('${M1}', 'ver_valores', 'retirar')`)
+await espera('…sem "ver valores", o registro esconde os R$', M1,
+  `select bool_or(depois ? 'valor' or depois ? 'valor_total') tem from alteracoes_lancamento(${MT})`, { check: r => r[0].tem === false })
+await db.exec(`delete from usuario_permissoes where usuario_id = '${M1}'`)
+
+// líder × líder na mesma obra
+await db.exec(`insert into usuario_obra values ('${L2}', 1)`)
+const ANA = (await db.query(`select max(id) id from lancamentos where lancado_por = '${L1}' and status = 'concluido'`)).rows[0].id
+await espera('líder NÃO edita o lançamento de outro líder', L2,
+  `update lancamentos set status = 'cancelado', justificativa = 'x' where id = ${ANA}`, { erro: 'não pode alterar' })
+await espera('líder NÃO aprova o de outro líder', L2, `select aprovar_lancamentos(array[${ANA}]::bigint[])`, { erro: 'aguarda o gestor' })
+await espera('líder edita o próprio enquanto o gestor não aprova', L1, `select pode_editar from lancamentos_detalhe where id = ${ANA}`,
+  { check: r => r[0].pode_editar === true })
+await db.exec(`delete from usuario_obra where usuario_id = '${L2}' and obra_id = 1`)
+
+// sugestão de ajuste na base
+await espera('membro sugere ajuste na base da obra', M1, `select sugerir_ajuste(1, 'Tarefas e preços', 'Falta a tarefa de passagem de cabo no shaft') id`)
+const SB = (await db.query(`select max(id)::int id from sugestoes`)).rows[0].id
+await espera('sugestão sem texto → barrado', M1, `select sugerir_ajuste(1, 'Locais', '  ')`, { erro: 'Descreva' })
+await espera('NÃO sugere em obra que não vê', M1, `select sugerir_ajuste(${OSL}, 'Locais', 'x')`, { erro: 'acesso' })
+await espera('anexo de outra pessoa → barrado', M1, `select sugerir_ajuste(1, 'Locais', 'x', '${L1}/foto.jpg')`, { erro: 'Anexo' })
+await espera('líder NÃO decide ajuste na base', L1, `select decidir_sugestao(${SB}, true)`, { erro: 'gestor' })
+await espera('líder NÃO vê a sugestão de base do membro', L1, `select * from sugestoes where id = ${SB}`, { check: r => r.length === 0 })
+await espera('gestor marca como feita', G, `select decidir_sugestao(${SB}, true, 'cadastrada')`)
+await espera('…quem sugeriu vê a resposta', M1, `select status, resposta, decidido_por_nome from sugestoes_detalhe where id = ${SB}`,
+  { check: r => r[0].status === 'aceita' && r[0].resposta === 'cadastrada' && r[0].decidido_por_nome === 'Luis' })
+await espera('sugestões NÃO são gravadas direto pela API', M1, `insert into sugestoes (tipo, obra_id, texto) values ('base', 1, 'x')`, { erro: 'row-level|permission' })
+
+// lançamento do gestor e cargo protegido
+await espera('lançamento do gestor vai para a fila do gestor', G,
+  L({ tipo: 'improdutivo', motivo_improdutivo: 'Chuva', inicio: '2026-12-10 07:00-03', termino: '2026-12-10 08:00-03', colaboradores: [{ id: 2 }] }))
+await espera('…etapa gestor', G, `select etapa from lancamentos where id = (select max(id) from lancamentos)`, { check: r => r[0].etapa === 'gestor' })
+await db.exec(`insert into perfis (nome, cargo, permissoes) values ('Chefe RH', 'lider', array['usuarios'])`)
+await espera('quem cadastra usuários NÃO cria alguém com cargo acima do seu', RH,
+  `insert into usuarios (id, nome, login, perfil_id) values ('${X}', 'Novo', 'novo', (select id from perfis where nome = 'Chefe RH'))`, { erro: 'cargo acima' })
+await espera('perfil Gestor NÃO perde o cargo gestor', G, `update perfis set cargo = 'lider' where tudo`, { erro: 'perfil_gestor_tem_cargo' })
 
 console.log(`\n${ok} ok, ${falhas} falha(s)`)
 process.exit(falhas ? 1 : 0)

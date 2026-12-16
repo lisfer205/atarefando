@@ -10,11 +10,55 @@ export const TIPOS = {
 
 export const STATUS = {
   em_execucao: 'Em execução',
-  concluido: 'Aguardando aprovação',
+  concluido: 'Em aprovação',
   aprovado: 'Aprovado',
   recusado: 'Recusado',
   cancelado: 'Cancelado',
   fechado: 'Fechado',
+}
+
+export const CARGOS = { membro: 'Membro', lider: 'Líder', gestor: 'Gestor' }
+
+// Situação legível, com a etapa da escada: { texto, classe }
+export function situacao(l) {
+  if (l.status !== 'concluido') return { texto: STATUS[l.status], classe: l.status }
+  if (l.etapa === 'devolvido') return { texto: 'Devolvido para correção', classe: 'devolvido' }
+  if (l.etapa === 'lider') return { texto: 'Aguardando o líder', classe: 'concluido' }
+  return { texto: l.aprovado_lider_nome ? `Aprovado por ${l.aprovado_lider_nome.split(' ')[0]} · aguardando o gestor` : 'Aguardando o gestor', classe: 'concluido' }
+}
+
+// O que muda entre o lançamento (de lancamentos_detalhe) e a proposta p (formato do editar_lancamento),
+// em frases curtas: "Torre A · 501: 50% → 70%", "Entra: Caio (40%)"…
+export function resumirMudancas(l, p, { locais = [], colaboradores = [] } = {}) {
+  const r = []
+  const pct = v => `${Number(v).toLocaleString('pt-BR')}%`
+  const hr = iso => new Date(iso).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })
+  if (new Date(l.inicio).getTime() !== new Date(p.inicio).getTime() || new Date(l.termino).getTime() !== new Date(p.termino).getTime()) {
+    r.push(`Horário: ${hr(l.inicio)}–${hora(l.termino)} → ${hr(p.inicio)}–${hora(p.termino)}`)
+  }
+  const nomeLocal = id => l.itens.find(i => i.local_id === id)?.local ?? locais.find(x => x.id === id)?.caminho ?? `local ${id}`
+  const chave = i => `${i.tarefa_id}:${i.local_id}`
+  const antes = new Map(l.itens.map(i => [chave(i), i])), depois = new Map((p.itens ?? []).map(i => [chave(i), i]))
+  for (const [k, i] of antes) {
+    if (!depois.has(k)) r.push(`Sai: ${nomeLocal(i.local_id)}`)
+    else if (i.percentual != null && Number(depois.get(k).percentual) !== Number(i.percentual)) r.push(`${nomeLocal(i.local_id)}: ${pct(i.percentual)} → ${pct(depois.get(k).percentual)}`)
+  }
+  for (const [k, i] of depois) if (!antes.has(k)) r.push(`Entra: ${nomeLocal(i.local_id)}${i.percentual != null ? ` (${pct(i.percentual)})` : ''}`)
+  const nomeColab = id => (l.colaboradores.find(c => c.id === id)?.nome ?? colaboradores.find(c => c.id === id)?.nome ?? `colaborador ${id}`).split(' ').slice(0, 2).join(' ')
+  const ca = new Map(l.colaboradores.map(c => [c.id, c])), cd = new Map((p.colaboradores ?? []).map(c => [c.id, c]))
+  for (const [id, c] of ca) {
+    if (!cd.has(id)) r.push(`Sai: ${nomeColab(id)}`)
+    else if (c.participacao != null && cd.get(id).participacao != null && Number(c.participacao) !== Number(cd.get(id).participacao)) {
+      r.push(`${nomeColab(id)}: ${pct(c.participacao)} → ${pct(cd.get(id).participacao)}`)
+    }
+  }
+  for (const [id, c] of cd) if (!ca.has(id)) r.push(`Entra: ${nomeColab(id)}${c.participacao != null ? ` (${pct(c.participacao)})` : ''}`)
+  const texto = (rotulo, a, b) => (a ?? '') !== (b ?? '') && r.push(`${rotulo}: "${a ?? ''}" → "${b ?? ''}"`)
+  texto('Descrição', l.descricao, p.descricao)
+  texto('Causa', l.causa, p.causa)
+  texto('Motivo', l.motivo_improdutivo, p.motivo_improdutivo)
+  if (l.tipo === 'premio' && Number(l.valor_total) !== Number(p.valor_total)) r.push(`Valor do prêmio → ${Number(p.valor_total).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}`)
+  return r
 }
 
 export const MOTIVOS_IMPRODUTIVO = [

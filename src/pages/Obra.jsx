@@ -4,7 +4,8 @@ import { supabase, msgErro } from '../lib/supabase'
 import { useAuth } from '../lib/auth'
 import { brl, lerCSV, paraNumero, NIVEIS } from '../lib/util'
 import { todas } from '../lib/lancamento'
-import { EyeOff, Eye, Pencil, Plus, Trash2 } from 'lucide-react'
+import { EyeOff, Eye, MessageSquarePlus, Pencil, Plus, Trash2 } from 'lucide-react'
+import { SugerirAjuste } from '../components/Sugestoes'
 import { BotaoIcone, EnviarArquivo, Janela } from '../components/ui'
 import AssistenteTorre, { AptosPorAla } from '../components/AssistenteTorre'
 
@@ -12,9 +13,10 @@ const ehFK = e => /foreign key/i.test(e?.message ?? '')
 
 export default function Obra() {
   const { id } = useParams()
-  const { pode } = useAuth()
+  const { pode, cargo } = useAuth()
   const [obra, setObra] = useState(null)
   const [editando, setEditando] = useState(false)
+  const [sugerindo, setSugerindo] = useState(false)
   const carregar = () => supabase.from('obras').select('*').eq('id', id).maybeSingle().then(({ data }) => setObra(data ?? false))
   useEffect(() => { carregar() }, [id])
 
@@ -26,7 +28,13 @@ export default function Obra() {
         <h2>{obra.nome} <span className="sutil">{obra.sigla}</span>{!obra.ativa && <span className="etiqueta">encerrada</span>}</h2>
         {obra.cidade && <span className="sutil">{obra.cidade}</span>}
         {pode('cad_obras') && <BotaoIcone icone={Pencil} titulo="Editar, encerrar ou excluir a obra" aoClicar={() => setEditando(true)} />}
+        {cargo !== 'gestor' && (
+          <button type="button" className="mini secundario" onClick={() => setSugerindo(true)} title="Preço errado, tarefa ou apto faltando…">
+            <MessageSquarePlus size={14} /> Sugerir ajuste
+          </button>
+        )}
       </div>
+      {sugerindo && <SugerirAjuste obra={obra} aoFechar={() => setSugerindo(false)} />}
       {editando && <EditarObra obra={obra} aoFechar={() => setEditando(false)} aoSalvar={() => { setEditando(false); carregar() }} />}
       <nav className="abas">
         <NavLink end to={`/obras/${id}`}>Locais</NavLink>

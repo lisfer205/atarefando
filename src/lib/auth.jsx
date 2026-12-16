@@ -18,11 +18,11 @@ export function AuthProvider({ children }) {
   const carregar = useCallback(async () => {
     if (!uid) { setUsuario(null); setPermissoes(new Set()); return }
     const [{ data: u }, { data: p }] = await Promise.all([
-      supabase.from('usuarios').select('*, perfis(nome, tudo)').eq('id', uid).maybeSingle(),
+      supabase.from('usuarios').select('*, perfis(nome, tudo, cargo)').eq('id', uid).maybeSingle(),
       supabase.rpc('minhas_permissoes'),
     ])
     setPermissoes(new Set(p ?? []))
-    setUsuario(u ? { ...u, perfil_nome: u.perfis?.nome, gestor: Boolean(u.perfis?.tudo) } : { semCadastro: true })
+    setUsuario(u ? { ...u, perfil_nome: u.perfis?.nome, gestor: Boolean(u.perfis?.tudo), cargo: u.perfis?.cargo ?? 'membro' } : { semCadastro: true })
   }, [uid])
   useEffect(() => { carregar() }, [carregar])
 
@@ -30,9 +30,11 @@ export function AuthProvider({ children }) {
   // a tela só esconde o que não pode; quem garante é o banco
   const pode = useCallback(chave => permissoes.has(chave), [permissoes])
   const gestor = Boolean(usuario?.gestor)
+  // cargo na escada de aprovação: membro, lider ou gestor
+  const cargo = usuario?.cargo ?? 'membro'
 
   return (
-    <AuthCtx.Provider value={{ sessao, usuario, gestor, pode, permissoes, sair, recarregarUsuario: carregar }}>
+    <AuthCtx.Provider value={{ sessao, usuario, gestor, cargo, pode, permissoes, sair, recarregarUsuario: carregar }}>
       {children}
     </AuthCtx.Provider>
   )

@@ -41,7 +41,7 @@ export default function App() {
 // Telas do menu e a permissão que mostra cada uma
 const TELAS = [
   { caminho: '/lancar', nome: 'Lançar', elemento: <Lancar />, ver: p => p('tela_lancar') },
-  { caminho: '/aprovacao', nome: 'Aprovação', elemento: <Aprovacao />, ver: p => p('aprovar') },
+  { caminho: '/aprovacao', nome: 'Aprovação', elemento: <Aprovacao />, ver: (p, cargo) => cargo !== 'membro' },
   { caminho: '/relatorio', nome: 'Relatório', elemento: <Relatorio />, ver: p => p('tela_relatorio') },
   { caminho: '/obras', nome: 'Obras', elemento: <Obras />, ver: p => ['tela_obras', 'cad_obras', 'cad_locais', 'cad_precos', 'cad_valor_funcao'].some(p) },
   { caminho: '/colaboradores', nome: 'Colaboradores', elemento: <Colaboradores />, ver: p => p('cad_colaboradores') || p('cad_funcoes') },
@@ -51,7 +51,7 @@ const TELAS = [
 ]
 
 function Portao() {
-  const { sessao, usuario, pode, sair } = useAuth()
+  const { sessao, usuario, cargo, pode, sair } = useAuth()
   const [janela, setJanela] = useState(null)   // 'config' | 'feedback'
   if (sessao === undefined || (sessao && !usuario)) return <div className="centro">Carregando…</div>
   if (!sessao) return <Login />
@@ -66,7 +66,7 @@ function Portao() {
       </div>
     )
   }
-  const telas = TELAS.filter(t => t.ver(pode))
+  const telas = TELAS.filter(t => t.ver(pode, cargo))
   return (
     <>
       <header className="topo">
