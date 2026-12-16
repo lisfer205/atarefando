@@ -22,7 +22,7 @@ export default function Lancar() {
   const { pode, cargo, usuario } = useAuth()
 
   useEffect(() => {
-    supabase.from('obras').select('id,nome,sigla').eq('ativa', true).order('nome')
+    supabase.from('obras').select('id,nome').eq('ativa', true).order('nome')
       .then(({ data }) => setObras(data ?? []))
   }, [])
 
@@ -44,7 +44,7 @@ export default function Lancar() {
         <div className="chips escolha-obra">
           {obras.map(o => (
             <button key={o.id} className={`chip ${o.id === obraId ? 'ligado' : ''}`} onClick={() => setObraId(o.id)}>
-              {o.sigla || o.nome}
+              {o.nome}
             </button>
           ))}
         </div>

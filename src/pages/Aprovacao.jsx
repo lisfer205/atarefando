@@ -28,7 +28,7 @@ export default function Aprovacao() {
   const [contagem, setContagem] = useState({ lancamentos: null, sugestoes: null })
 
   useEffect(() => {
-    supabase.from('obras').select('id,nome,sigla').order('nome').then(({ data }) => setObras(data ?? []))
+    supabase.from('obras').select('id,nome').order('nome').then(({ data }) => setObras(data ?? []))
   }, [])
   const contar = useCallback((k, n) => setContagem(c => ({ ...c, [k]: n })), [])
 
@@ -164,7 +164,7 @@ function Lancamentos({ obra, contar }) {
                 <div key={l.id} className="cartao editar-aprovacao">
                   <div className="lanc-topo">
                     <span className={`etiqueta ${l.tipo}`}>{TIPOS[l.tipo]}</span>
-                    <span className="sutil pequeno">Editando #{l.id} · {l.obra_sigla || l.obra_nome} · lançado por {l.lancado_por_nome}</span>
+                    <span className="sutil pequeno">Editando #{l.id} · {l.obra_nome} · lançado por {l.lancado_por_nome}</span>
                   </div>
                   <EditarLancamento l={l} fechar={() => setEditando(null)}
                     aoSalvar={msg => { setEditando(null); setOk(msg); carregar() }} />
@@ -178,7 +178,7 @@ function Lancamentos({ obra, contar }) {
                 <div className="corpo">
                   <div className="lanc-topo">
                     <span className={`etiqueta ${l.tipo}`}>{TIPOS[l.tipo]}</span>
-                    <span className="sutil pequeno">{l.obra_sigla || l.obra_nome} · #{l.id}</span>
+                    <span className="sutil pequeno">{l.obra_nome} · #{l.id}</span>
                     <span className={`status ${sit.classe}`}>{sit.texto}</span>
                     <b className="valor">{brl(Number(l.valor_total ?? 0))}</b>
                   </div>
@@ -274,7 +274,7 @@ function SugestoesAjuste({ obra, contar }) {
         <div key={s.id} className="cartao">
           <div className="lanc-topo">
             <span className="etiqueta">{s.tipo === 'lancamento' ? `Correção do lançamento #${s.lancamento_id}` : s.assunto || 'Ajuste na obra'}</span>
-            <span className="sutil pequeno">{s.obra_sigla || s.obra_nome} · {s.criado_por_nome} · {dataHora(s.criado_em)}</span>
+            <span className="sutil pequeno">{s.obra_nome} · {s.criado_por_nome} · {dataHora(s.criado_em)}</span>
             {s.status !== 'pendente' && <span className={`status sug-${s.status}`}>{SITUACOES_SUGESTAO[s.status]}</span>}
           </div>
           {s.resumo?.length > 0 && <ul className="mudancas">{s.resumo.map((m, i) => <li key={i}>{m}</li>)}</ul>}

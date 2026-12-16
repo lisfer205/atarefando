@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Upload, X } from 'lucide-react'
+import { ChevronDown, Upload, X } from 'lucide-react'
 
 // Chave liga/desliga (no lugar de "Ativo" / "Inativo" em texto)
 export function Chave({ ligado, aoMudar, rotulo, rotuloDesligado, desabilitado, titulo }) {
@@ -52,6 +52,57 @@ export function ArquivoEscolhido({ nome, aoTirar }) {
     <div className="arquivo-escolhido">
       <span>{nome}</span>
       <BotaoIcone icone={X} titulo="Trocar arquivo" aoClicar={aoTirar} />
+    </div>
+  )
+}
+
+// Lista suspensa com caixas de marcar (uma ou mais opções). opcoes: [{ id, nome }], selecionados: [id]
+export function SelecaoMultipla({ opcoes, selecionados, aoAlternar, vazio = 'Nenhuma', desabilitado }) {
+  const [aberta, setAberta] = useState(null)   // null = fechada; senão a posição da lista na tela
+  const caixa = useRef(null)
+  function abrir() {
+    if (aberta) return setAberta(null)
+    const r = caixa.current.getBoundingClientRect()
+    const embaixo = innerHeight - r.bottom > 240 || r.top < 240
+    setAberta({ left: r.left, minWidth: r.width, ...(embaixo ? { top: r.bottom + 4 } : { bottom: innerHeight - r.top + 4 }) })
+  }
+  const estaAberta = Boolean(aberta)
+  useEffect(() => {
+    if (!estaAberta) return
+    const fechar = () => setAberta(null)
+    const fora = e => !caixa.current?.contains(e.target) && fechar()
+    const esc = e => e.key === 'Escape' && fechar()
+    // a lista fica parada na tela: rolou a página (fora da lista) ou mudou o tamanho, fecha
+    const rolou = e => !caixa.current?.contains(e.target) && fechar()
+    document.addEventListener('mousedown', fora)
+    document.addEventListener('keydown', esc)
+    addEventListener('scroll', rolou, true)
+    addEventListener('resize', fechar)
+    return () => {
+      document.removeEventListener('mousedown', fora); document.removeEventListener('keydown', esc)
+      removeEventListener('scroll', rolou, true); removeEventListener('resize', fechar)
+    }
+  }, [estaAberta])
+  const nomes = opcoes.filter(o => selecionados.includes(o.id)).map(o => o.nome)
+  return (
+    <div className="selecao-multipla" ref={caixa}>
+      <button type="button" className="selecao-botao" onClick={abrir} disabled={desabilitado} aria-expanded={Boolean(aberta)}>
+        <span className={nomes.length ? '' : 'sutil'}>{nomes.length ? nomes.join(', ') : vazio}</span>
+        <ChevronDown size={16} />
+      </button>
+      {aberta && (
+        <div className="selecao-lista" role="listbox" aria-multiselectable="true" style={aberta}>
+          {!opcoes.length && <p className="pequeno sutil">Nenhuma opção.</p>}
+          {opcoes.map(o => {
+            const marcado = selecionados.includes(o.id)
+            return (
+              <label key={o.id} className="check">
+                <input type="checkbox" checked={marcado} onChange={() => aoAlternar(o.id, !marcado)} /> {o.nome}
+              </label>
+            )
+          })}
+        </div>
+      )}
     </div>
   )
 }

@@ -27,7 +27,7 @@ export default function Relatorio() {
   const [erro, setErro] = useState('')
 
   useEffect(() => {
-    supabase.from('obras').select('id,nome,sigla').order('nome').then(({ data }) => setObras(data ?? []))
+    supabase.from('obras').select('id,nome').order('nome').then(({ data }) => setObras(data ?? []))
   }, [])
 
   useEffect(() => {

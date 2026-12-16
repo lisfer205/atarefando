@@ -39,7 +39,7 @@ export function SugerirAjuste({ obra, aoFechar }) {
   }
 
   return (
-    <Janela titulo={`Sugerir ajuste · ${obra.sigla || obra.nome}`} aoFechar={aoFechar} largura={500}>
+    <Janela titulo={`Sugerir ajuste · ${obra.nome}`} aoFechar={aoFechar} largura={500}>
       <div className="segmentos" style={{ marginBottom: '.8rem' }}>
         <button type="button" className={aba === 'nova' ? 'ligado' : ''} onClick={() => setAba('nova')}>Sugerir</button>
         <button type="button" className={aba === 'minhas' ? 'ligado' : ''} onClick={() => setAba('minhas')}>Minhas sugestões</button>
@@ -94,7 +94,7 @@ export function MinhasSugestoes() {
       {lista.map(s => (
         <div key={s.id} className="cartao">
           <div className="lanc-topo">
-            <span className="pequeno">{s.tipo === 'lancamento' ? `Correção do lançamento #${s.lancamento_id}` : s.assunto} · {s.obra_sigla || s.obra_nome} · {dataHora(s.criado_em)}</span>
+            <span className="pequeno">{s.tipo === 'lancamento' ? `Correção do lançamento #${s.lancamento_id}` : s.assunto} · {s.obra_nome} · {dataHora(s.criado_em)}</span>
             <span className={`status sug-${s.status}`}>{SITUACOES_SUGESTAO[s.status]}</span>
           </div>
           {s.resumo?.length > 0 && <ul className="mudancas">{s.resumo.map((m, i) => <li key={i}>{m}</li>)}</ul>}

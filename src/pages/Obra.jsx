@@ -25,7 +25,7 @@ export default function Obra() {
   return (
     <>
       <div className="titulo-obra">
-        <h2>{obra.nome} <span className="sutil">{obra.sigla}</span>{!obra.ativa && <span className="etiqueta">encerrada</span>}</h2>
+        <h2>{obra.nome}{!obra.ativa && <span className="etiqueta">encerrada</span>}</h2>
         {obra.cidade && <span className="sutil">{obra.cidade}</span>}
         {pode('cad_obras') && <BotaoIcone icone={Pencil} titulo="Editar, encerrar ou excluir a obra" aoClicar={() => setEditando(true)} />}
         {cargo !== 'gestor' && (
@@ -50,10 +50,10 @@ export default function Obra() {
   )
 }
 
-// Editar nome/sigla/cidade · encerrar/reabrir · excluir (só sem lançamentos, digitando o nome)
+// Editar nome/cidade · encerrar/reabrir · excluir (só sem lançamentos, digitando o nome)
 function EditarObra({ obra, aoFechar, aoSalvar }) {
   const navegar = useNavigate()
-  const [f, setF] = useState({ nome: obra.nome, sigla: obra.sigla ?? '', cidade: obra.cidade ?? '' })
+  const [f, setF] = useState({ nome: obra.nome, cidade: obra.cidade ?? '' })
   const [excluir, setExcluir] = useState(null)   // texto digitado
   const [erro, setErro] = useState('')
 
@@ -61,9 +61,9 @@ function EditarObra({ obra, aoFechar, aoSalvar }) {
     e.preventDefault()
     setErro('')
     const { error } = await supabase.from('obras').update({
-      nome: f.nome.trim(), sigla: f.sigla.trim().toUpperCase() || null, cidade: f.cidade.trim() || null,
+      nome: f.nome.trim(), cidade: f.cidade.trim() || null,
     }).eq('id', obra.id)
-    if (error) return setErro(/duplicate/i.test(error.message) ? 'Já existe obra com esse nome ou sigla.' : msgErro(error))
+    if (error) return setErro(/duplicate/i.test(error.message) ? 'Já existe obra com esse nome.' : msgErro(error))
     aoSalvar()
   }
   async function encerrar(ativa) {
@@ -84,10 +84,7 @@ function EditarObra({ obra, aoFechar, aoSalvar }) {
     <Janela titulo="Editar obra" aoFechar={aoFechar}>
       <form onSubmit={salvar}>
         <label>Nome da obra<input value={f.nome} onChange={e => setF({ ...f, nome: e.target.value })} required autoFocus /></label>
-        <div className="linha">
-          <label>Sigla<input value={f.sigla} onChange={e => setF({ ...f, sigla: e.target.value })} maxLength={6} placeholder="Até 6 letras" /></label>
-          <label>Cidade<input value={f.cidade} onChange={e => setF({ ...f, cidade: e.target.value })} placeholder="Ex.: Goiânia" /></label>
-        </div>
+        <label>Cidade<input value={f.cidade} onChange={e => setF({ ...f, cidade: e.target.value })} placeholder="Ex.: Goiânia" /></label>
         <button>Salvar</button>
       </form>
       <hr />

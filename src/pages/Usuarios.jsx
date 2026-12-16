@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { Pencil, X } from 'lucide-react'
 import { supabase, clienteSemSessao, emailDoLogin, msgErro } from '../lib/supabase'
 import { useAuth } from '../lib/auth'
-import { BotaoIcone, Chave } from '../components/ui'
+import { BotaoIcone, Chave, SelecaoMultipla } from '../components/ui'
 
 export default function Usuarios() {
   const { usuario: eu, pode } = useAuth()
@@ -11,7 +11,7 @@ export default function Usuarios() {
   const [perfis, setPerfis] = useState([])
   const [obras, setObras] = useState([])
   const [vinculos, setVinculos] = useState([])
-  const [novo, setNovo] = useState({ nome: '', login: '', pin: '', perfil_id: '' })
+  const [novo, setNovo] = useState({ nome: '', login: '', pin: '', perfil_id: '', obras: [] })
   const [editando, setEditando] = useState(null)   // { id, nome, login, pin }
   const [erro, setErro] = useState('')
   const [aviso, setAviso] = useState('')
@@ -20,7 +20,7 @@ export default function Usuarios() {
     const [{ data: u }, { data: p }, { data: o }, { data: v }] = await Promise.all([
       supabase.from('usuarios').select('*').order('nome'),
       supabase.from('perfis').select('*').order('tudo', { ascending: false }).order('nome'),
-      supabase.from('obras').select('id,nome,sigla').eq('ativa', true).order('nome'),
+      supabase.from('obras').select('id,nome').eq('ativa', true).order('nome'),
       supabase.from('usuario_obra').select('*'),
     ])
     setUsuarios(u ?? []); setPerfis(p ?? []); setObras(o ?? []); setVinculos(v ?? [])
@@ -43,13 +43,18 @@ export default function Usuarios() {
     if (!data.user?.id) return setErro('O Supabase não devolveu o usuário. Confira se a confirmação de e-mail está desligada.')
     const { error: e2 } = await supabase.from('usuarios').insert({ id: data.user.id, nome: novo.nome.trim(), login, perfil_id: +novo.perfil_id })
     if (e2) return setErro(msgErro(e2))
+    if (novo.obras.length && !todasAsObras(perfis.find(p => p.id === +novo.perfil_id))) {
+      const { error: e3 } = await supabase.from('usuario_obra').insert(novo.obras.map(obra_id => ({ usuario_id: data.user.id, obra_id })))
+      if (e3) return setErro(`Usuário criado, mas as obras não foram ligadas: ${msgErro(e3)}`)
+    }
     setAviso(`Usuário "${login}" criado. Passe o PIN para ${novo.nome.trim()} pessoalmente.`)
-    setNovo({ ...novo, nome: '', login: '', pin: '' })
+    setNovo({ ...novo, nome: '', login: '', pin: '', obras: [] })
     carregar()
   }
 
-  async function alternarObra(u, obraId, ligado) {
-    const { error } = ligado
+  async function alternarObra(u, obraId, ligar) {
+    setErro('')
+    const { error } = !ligar
       ? await supabase.from('usuario_obra').delete().eq('usuario_id', u.id).eq('obra_id', obraId)
       : await supabase.from('usuario_obra').insert({ usuario_id: u.id, obra_id: obraId })
     if (error) return setErro(msgErro(error))
@@ -120,13 +125,10 @@ export default function Usuarios() {
                   ) : perfilDe(u)?.nome}
                 </td>
                 <td>
-                  {todasAsObras(perfilDe(u)) ? <span className="sutil">todas</span> : (
-                    <div className="chips">
-                      {obras.map(o => {
-                        const ligado = vinculos.some(v => v.usuario_id === u.id && v.obra_id === o.id)
-                        return <button key={o.id} className={`chip ${ligado ? 'ligado' : ''}`} onClick={() => alternarObra(u, o.id, ligado)}>{o.sigla || o.nome}</button>
-                      })}
-                    </div>
+                  {todasAsObras(perfilDe(u)) ? <span className="sutil">todas (pelo perfil)</span> : (
+                    <SelecaoMultipla opcoes={obras} vazio="Nenhuma obra"
+                      selecionados={vinculos.filter(v => v.usuario_id === u.id).map(v => v.obra_id)}
+                      aoAlternar={(obraId, ligar) => alternarObra(u, obraId, ligar)} />
                   )}
                 </td>
                 <td><Chave ligado={u.ativo} aoMudar={v => mudar(u, { ativo: v })} rotulo="Ativo" rotuloDesligado="Bloqueado" desabilitado={u.id === eu.id} /></td>
@@ -148,6 +150,12 @@ export default function Usuarios() {
               {perfis.filter(p => mudaPerfil || !p.tudo).map(p => <option key={p.id} value={p.id}>{p.nome}</option>)}
             </select>
           </label>
+          {!todasAsObras(perfis.find(p => p.id === +novo.perfil_id)) && (
+            <div className="campo">Obras
+              <SelecaoMultipla opcoes={obras} vazio="Escolha as obras" selecionados={novo.obras}
+                aoAlternar={(id, ligar) => setNovo(n => ({ ...n, obras: ligar ? [...n.obras, id] : n.obras.filter(x => x !== id) }))} />
+            </div>
+          )}
         </div>
         <button>Criar</button>
       </form>

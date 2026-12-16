@@ -7,7 +7,7 @@ export default function Obras() {
   const { pode } = useAuth()
   const gestor = pode('cad_obras')
   const [obras, setObras] = useState(null)
-  const [nova, setNova] = useState({ nome: '', sigla: '', cidade: '' })
+  const [nova, setNova] = useState({ nome: '', cidade: '' })
   const [erro, setErro] = useState('')
 
   const carregar = () =>
@@ -21,10 +21,10 @@ export default function Obras() {
     e.preventDefault()
     setErro('')
     const { error } = await supabase.from('obras').insert({
-      nome: nova.nome.trim(), sigla: nova.sigla.trim().toUpperCase() || null, cidade: nova.cidade.trim() || null,
+      nome: nova.nome.trim(), cidade: nova.cidade.trim() || null,
     })
     if (error) return setErro(msgErro(error))
-    setNova({ nome: '', sigla: '', cidade: '' })
+    setNova({ nome: '', cidade: '' })
     carregar()
   }
 
@@ -37,7 +37,6 @@ export default function Obras() {
       <div className="grade-cartoes">
         {obras.map(o => (
           <Link key={o.id} to={`/obras/${o.id}`} className={`cartao obra ${o.ativa ? '' : 'inativa'}`}>
-            <span className="sigla">{o.sigla || '—'}</span>
             <strong>{o.nome}</strong>
             <span className="sutil">{o.cidade || ''}{o.ativa ? '' : ' · encerrada'}</span>
           </Link>
@@ -48,7 +47,6 @@ export default function Obras() {
         <form className="cartao linha-form" onSubmit={criar}>
           <h3>Nova obra</h3>
           <input placeholder="Nome da obra" value={nova.nome} onChange={e => setNova({ ...nova, nome: e.target.value })} required />
-          <input placeholder="Sigla (até 6 letras)" value={nova.sigla} onChange={e => setNova({ ...nova, sigla: e.target.value })} maxLength={6} />
           <input placeholder="Cidade" value={nova.cidade} onChange={e => setNova({ ...nova, cidade: e.target.value })} />
           <button>Cadastrar</button>
         </form>
