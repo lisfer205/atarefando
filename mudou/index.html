@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>O Atarefando mudou de endereço</title>
+<link rel="icon" href="/atarefando/icon.svg">
+<style>
+  body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: #f4f6fa; color: #1c2333; font: 1.05rem/1.5 'Segoe UI', Roboto, Arial, sans-serif; }
+  main { max-width: 26rem; margin: 1rem; padding: 2rem; background: #fff; border: 1px solid #dde3ee; border-radius: 14px; text-align: center; }
+  h1 { font-size: 1.4rem; margin: 0 0 .6rem; }
+  a { display: inline-block; margin-top: .8rem; padding: .7rem 1.2rem; border-radius: 9px; background: #1b3a6b; color: #fff; text-decoration: none; }
+</style>
+</head>
+<body>
+<main>
+  <h1>O Atarefando mudou de endereço</h1>
+  <p>Agora ele fica no site Sistemas da Instalações, com o mesmo usuário e senha. Abrindo em alguns segundos…</p>
+  <a href="https://lisfer205.github.io/installation-systems/#/atarefando">Abrir agora</a>
+</main>
+<script>
+  // apaga a cópia antiga guardada no aparelho antes de ir para o novo
+  const limpar = async () => {
+    for (const r of await navigator.serviceWorker?.getRegistrations() ?? []) if (r.scope.includes('/atarefando/')) await r.unregister()
+    if (window.caches) for (const c of await caches.keys()) if (c.includes('/atarefando/')) await caches.delete(c)
+  }
+  limpar().catch(() => {}).finally(() => setTimeout(() => location.replace('https://lisfer205.github.io/installation-systems/#/atarefando'), 3000))
+</script>
+</body>
+</html>
