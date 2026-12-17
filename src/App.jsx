@@ -30,6 +30,10 @@ export default function App() {
   }
   return (
     <AuthProvider>
+      <div className="mudou" role="alert">
+        <b>O Atarefando mudou de endereço.</b> O que for lançado aqui não aparece no novo.{' '}
+        <a href="https://lisfer205.github.io/installation-systems/#/atarefando">Abrir o novo</a>, com o mesmo usuário e senha.
+      </div>
       <HashRouter>
         <Portao />
       </HashRouter>

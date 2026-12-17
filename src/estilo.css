@@ -478,3 +478,7 @@ button.ala-rotulo:disabled { opacity: .5; }
 .selecao-lista { position: fixed; z-index: 50; max-height: 240px; overflow-y: auto; background: var(--cartao); border: 1px solid var(--borda);
   border-radius: 8px; padding: .4rem .6rem; box-shadow: 0 6px 20px rgba(0, 0, 0, .15); }
 .selecao-lista label.check { margin: 0; padding: .3rem 0; white-space: nowrap; font-size: .9rem; }
+
+/* Aviso: o sistema foi para o site Sistemas da Instalações */
+.mudou { background: #ffd54a; color: #2b2200; padding: .7rem 1rem; text-align: center; }
+.mudou a { color: #1b3a6b; font-weight: 700; }
